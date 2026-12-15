@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private AI – trang thử</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+  h1 { font-size: 1.3rem; }
+  #status { font-size: .85rem; color: #57606a; margin-bottom: 1rem; }
+  #log { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; min-height: 300px; white-space: pre-wrap; }
+  .user { font-weight: 600; margin-top: .8rem; }
+  .assistant { margin-top: .3rem; }
+  .meta { font-size: .75rem; color: #57606a; }
+  form { display: flex; gap: .5rem; margin-top: 1rem; }
+  input { flex: 1; padding: .6rem; border: 1px solid #d0d7de; border-radius: 6px; font-size: 1rem; }
+  button { padding: .6rem 1rem; border: 0; border-radius: 6px; background: #1f6feb; color: #fff; font-size: 1rem; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<h1>Private AI – trang thử (giai đoạn 0)</h1>
+<div id="status">Đang kiểm tra hệ thống…</div>
+<div id="log"></div>
+<form id="f">
+  <input id="q" placeholder="Hỏi gì đó…" autocomplete="off" required>
+  <button id="send">Gửi</button>
+</form>
+<script>
+const log = document.getElementById('log');
+const history = [];
+
+fetch('/health').then(r => r.json()).then(h => {
+  document.getElementById('status').textContent =
+    'Trạng thái: ' + h.status + ' · ' + Object.entries(h.checks).map(([k, v]) => k + '=' + v).join(', ');
+}).catch(() => { document.getElementById('status').textContent = 'Không kết nối được backend'; });
+
+function add(cls, text) {
+  const d = document.createElement('div');
+  d.className = cls; d.textContent = text; log.appendChild(d); return d;
+}
+
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = document.getElementById('q'), btn = document.getElementById('send');
+  const text = q.value.trim(); if (!text) return;
+  q.value = ''; btn.disabled = true;
+  add('user', 'Bạn: ' + text);
+  history.push({ role: 'user', content: text });
+  const out = add('assistant', '');
+  let answer = '';
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: history }),
+    });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n'); buf = parts.pop();
+      for (const p of parts) {
+        if (!p.startsWith('data: ')) continue;
+        const ev = JSON.parse(p.slice(6));
+        if (ev.token) { answer += ev.token; out.textContent = answer; }
+        if (ev.error) { out.textContent = 'Lỗi: ' + ev.error; }
+        if (ev.done && ev.eval_count && ev.eval_duration_ns) {
+          const tps = ev.eval_count / (ev.eval_duration_ns / 1e9);
+          add('meta', ev.eval_count + ' token · ' + tps.toFixed(1) + ' token/giây');
+        }
+      }
+    }
+    if (answer) history.push({ role: 'assistant', content: answer });
+  } catch (err) {
+    out.textContent = 'Lỗi: ' + err;
+  } finally { btn.disabled = false; q.focus(); }
+});
+</script>
+</body>
+</html>
