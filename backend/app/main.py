@@ -7,7 +7,15 @@ from fastapi import FastAPI, Request
 from . import db
 from .config import settings
 from .gateway import Gateway
-from .routes import auth, chat, conversations, documents, operations, people
+from .routes import (
+    auth,
+    chat,
+    conversations,
+    documents,
+    operations,
+    people,
+    tickets,
+)
 
 
 def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
@@ -27,7 +35,7 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
         await app.state.db.close()
 
     app = FastAPI(title="Private AI Platform API", version="0.5.0", lifespan=lifespan)
-    for module in (auth, chat, conversations, documents, people, operations):
+    for module in (auth, chat, conversations, documents, people, operations, tickets):
         app.include_router(module.router)
 
     @app.get("/health/live")

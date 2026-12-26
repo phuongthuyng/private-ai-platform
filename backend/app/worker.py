@@ -1,4 +1,4 @@
-"""Background process: indexes documents."""
+"""Background process: indexes documents and reads tickets."""
 import asyncio
 import logging
 from datetime import UTC, datetime
@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from . import db as database
-from . import jobs, sources, storage
+from . import helpdesk, jobs, sources, storage
 from .config import settings
 from .documents import to_vector
 from .gateway import Gateway
@@ -15,7 +15,7 @@ from .gateway import Gateway
 log = logging.getLogger("worker")
 EMBED_BATCH = 8
 _WORKER_LOCK = 7_301_003
-JOBS: dict[str, jobs.Handler] = {}
+JOBS: dict[str, jobs.Handler] = {"tickets": helpdesk.assist}
 
 
 async def index(db: Any, gateway: Gateway, document: Any) -> None:
@@ -132,7 +132,10 @@ async def main() -> None:
         for table in JOBS:
             await jobs.recover(db, table)
         log.info("ready")
-        await index_documents(db, gateway)
+        # Side by side, so a ticket does not wait for a long document.
+        async with asyncio.TaskGroup() as group:
+            group.create_task(index_documents(db, gateway))
+            group.create_task(run_jobs(db, gateway, *JOBS))
 
 
 if __name__ == "__main__":
