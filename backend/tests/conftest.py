@@ -8,6 +8,7 @@ import asyncpg
 import httpx
 import pytest
 
+from app import jobs, worker
 from app.config import settings
 from app.main import create_app
 from app.security import hash_password
@@ -34,6 +35,8 @@ class FakeModelServer:
         self.fail = False
         self.gate: asyncio.Event | None = None
         self.tokens = ["Xin ", "chào"]
+        # Answers to the next calls, in order; after that "tokens" again.
+        self.replies: list[str | dict | list] = []
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -62,7 +65,11 @@ class FakeModelServer:
         return httpx.Response(200, content=self._answer())
 
     async def _answer(self):
-        first, *rest = self.tokens
+        tokens = self.tokens
+        if self.replies:
+            reply = self.replies.pop(0)
+            tokens = [reply if isinstance(reply, str) else json.dumps(reply)]
+        first, *rest = tokens
         yield self._line({"message": {"content": first}})
         if self.gate:
             await self.gate.wait()
@@ -141,6 +148,40 @@ def client_for(app, people):
             yield client
 
     return make
+
+
+@pytest.fixture
+async def apps(db, people):
+    """IT is the helpdesk, HR answers HR questions and Sales does the invoices."""
+    await db.execute(
+        "INSERT INTO department_apps SELECT d.id, v.app FROM (VALUES ('IT', 'helpdesk'),"
+        " ('HR', 'hr'), ('Sales', 'invoices'), ('Sales', 'sheets')) v(name, app)"
+        " JOIN departments d USING (name)"
+    )
+
+
+@pytest.fixture
+async def departments(db, people) -> dict[str, int]:
+    return {r["name"]: r["id"] for r in await db.fetch("SELECT id, name FROM departments")}
+
+
+@pytest.fixture
+def index_all(app):
+    async def run() -> None:
+        while await worker.index_next(app.state.db, app.state.gateway):
+            pass
+
+    return run
+
+
+@pytest.fixture
+def run_jobs(app):
+    async def run() -> None:
+        for table, handler in worker.JOBS.items():
+            while await jobs.run_next(app.state.db, app.state.gateway, table, handler):
+                pass
+
+    return run
 
 
 async def login(client: httpx.AsyncClient, name: str, password: str = PASSWORD) -> httpx.Response:

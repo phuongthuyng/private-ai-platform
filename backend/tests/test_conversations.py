@@ -7,9 +7,7 @@ from tests.conftest import events
 from tests.test_documents import (  # noqa: F401 - fixtures
     QUESTION,
     TEXT,
-    departments,
     document,
-    index_all,
     upload,
     used_sources,
 )

@@ -1,6 +1,6 @@
-"""Turns a file into chunks of text that know where they came from.
+"""Reads a file: as chunks of text that know where they came from, as an invoice or as a table.
 
-Runs as its own process (python -m app.extract FILE), so that a broken or
+Runs as its own process (python -m app.extract FILE MODE), so that a broken or
 hostile file can only crash or time out this process, never the worker.
 """
 import csv
@@ -24,6 +24,9 @@ MAX_UNZIPPED = 300 * 1024 * 1024
 OCR_DPI = 200
 # Fewer characters than this on a page means it is a scan.
 MIN_PAGE_TEXT = 20
+MAX_INVOICE_PAGES = 5
+PREVIEW_WIDTH = 1200
+MAX_OCR_SIDE = 3500
 
 HEADING = re.compile(r"^(#{1,4}\s+\S|(Phần|Chương|Mục|Điều|Bước)\s+([\dIVXLC]+)\b)", re.IGNORECASE)
 
@@ -77,7 +80,7 @@ def _text_lines(path: Path) -> Iterator[Line]:
             yield Line(text, heading=bool(HEADING.match(text)))
 
 
-def _pdf_lines(path: Path) -> Iterator[Line]:
+def _open_pdf(path: Path, max_pages: int):
     import pypdfium2 as pdfium
 
     try:
@@ -85,19 +88,26 @@ def _pdf_lines(path: Path) -> Iterator[Line]:
     except pdfium.PdfiumError as e:
         locked = "password" in str(e).lower()
         raise ExtractError("password_protected" if locked else "unreadable_file") from None
-    if len(pdf) > MAX_PAGES:
+    if len(pdf) > max_pages:
         raise ExtractError("too_many_pages")
-    for number, page in enumerate(pdf, 1):
-        text = page.get_textpage().get_text_bounded()
-        if len(text.strip()) < MIN_PAGE_TEXT:
-            text = _ocr(page)
-        for raw in text.splitlines():
+    return pdf
+
+
+def _page_text(page) -> str:
+    text = page.get_textpage().get_text_bounded()
+    if len(text.strip()) < MIN_PAGE_TEXT:
+        text = _ocr(page.render(scale=OCR_DPI / 72, grayscale=True).to_pil())
+    return text
+
+
+def _pdf_lines(path: Path) -> Iterator[Line]:
+    for number, page in enumerate(_open_pdf(path, MAX_PAGES), 1):
+        for raw in _page_text(page).splitlines():
             if line := raw.strip():
                 yield Line(line, f"tr. {number}", bool(HEADING.match(line)))
 
 
-def _ocr(page) -> str:
-    image = page.render(scale=OCR_DPI / 72, grayscale=True).to_pil()
+def _ocr(image) -> str:
     buffer = BytesIO()
     image.save(buffer, "PNG")
     result = subprocess.run(
@@ -107,6 +117,85 @@ def _ocr(page) -> str:
     if result.returncode:
         raise ExtractError("ocr_failed")
     return result.stdout.decode(errors="replace")
+
+
+def invoice(path: Path) -> dict:
+    """Returns the text, and saves a picture of each page next to the file."""
+    from PIL import Image, ImageOps
+
+    if path.suffix.lower() == ".pdf":
+        pages = [
+            (_page_text(page), page.render(scale=PREVIEW_WIDTH / page.get_width()).to_pil())
+            for page in _open_pdf(path, MAX_INVOICE_PAGES)
+        ]
+    else:
+        try:
+            picture = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise ExtractError("unreadable_file") from None
+        picture.thumbnail((MAX_OCR_SIDE, MAX_OCR_SIDE))
+        pages = [(_ocr(picture.convert("L")), picture)]
+    text = "\n".join(t for t, _ in pages).strip()
+    if len(text) < MIN_PAGE_TEXT:
+        raise ExtractError("no_text_found")
+    for number, (_, picture) in enumerate(pages, 1):
+        picture.thumbnail((PREVIEW_WIDTH, PREVIEW_WIDTH * 3))
+        picture.convert("RGB").save(path.with_name(f"{path.stem}-{number}.jpg"), quality=80)
+    return {"text": text, "pages": len(pages)}
+
+
+def table(path: Path) -> dict:
+    """The first sheet that holds a table, with cell values as stored rather than as shown."""
+    if path.suffix.lower() == ".csv":
+        sheets = [("", _csv_rows(path))]
+    else:
+        _check_zip(path)
+        sheets = [
+            (sheet.title, ([_raw(v) for v in row] for row in sheet.iter_rows(values_only=True)))
+            for sheet in _open_xlsx(path).worksheets
+        ]
+    for name, cells in sheets:
+        headers: list[str] = []
+        rows: list[list] = []
+        for number, row in enumerate(cells, 1):
+            if number > MAX_ROWS:
+                raise ExtractError("too_many_rows")
+            filled = [c for c in row if c not in (None, "")]
+            if headers and filled:
+                rows.append([number, *row])
+            elif not headers and len(filled) > 1:
+                headers = [_label(c) for c in row]
+        if rows:
+            # Columns with values but no title are kept, empty ones at the end are not.
+            width = max(
+                i for r in [headers, *(r[1:] for r in rows)]
+                for i, c in enumerate(r, 1) if c not in (None, "")
+            )
+            return {
+                "sheet": name, "sheet_count": len(sheets),
+                "headers": [h or f"Cột {i}" for i, h in enumerate(_fit(headers, width), 1)],
+                "rows": [_fit(r, width + 1) for r in rows],
+            }
+    raise ExtractError("no_table_found")
+
+
+def _fit(row: list, width: int) -> list:
+    return (row + [None] * width)[:width]
+
+
+def _raw(value: object) -> object:
+    if hasattr(value, "strftime"):
+        # A time without a date is only text here.
+        return {"d": f"{value:%Y-%m-%d}"} if hasattr(value, "year") else str(value)
+    if isinstance(value, bool) or not isinstance(value, int | float | None):
+        return str(value).strip()
+    return value
+
+
+def _label(value: object) -> str:
+    if isinstance(value, dict):
+        value = "/".join(reversed(value["d"].split("-")))
+    return "" if value is None else " ".join(str(value).split())
 
 
 def _docx_lines(path: Path) -> Iterator[Line]:
@@ -127,14 +216,17 @@ def _docx_lines(path: Path) -> Iterator[Line]:
             yield Line(text, heading=styled or bool(HEADING.match(text)))
 
 
-def _xlsx_sheets(path: Path) -> Iterator[tuple[str, Iterator[list[str]]]]:
+def _open_xlsx(path: Path):
     from openpyxl import load_workbook
 
     try:
-        book = load_workbook(path, read_only=True, data_only=True)
+        return load_workbook(path, read_only=True, data_only=True)
     except (KeyError, ValueError):
         raise ExtractError("unreadable_file") from None
-    for sheet in book.worksheets:
+
+
+def _xlsx_sheets(path: Path) -> Iterator[tuple[str, Iterator[list[str]]]]:
+    for sheet in _open_xlsx(path).worksheets:
         yield sheet.title, (
             [_cell(c.value, c.number_format or "") for c in row] for row in sheet.iter_rows()
         )
@@ -257,7 +349,11 @@ def main() -> None:
     limit = 1536 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
     try:
-        result = {"chunks": [asdict(c) for c in extract(Path(sys.argv[1]))]}
+        path, mode = Path(sys.argv[1]), sys.argv[2]
+        if mode == "chunks":
+            result = {"chunks": [asdict(c) for c in extract(path)]}
+        else:
+            result = {"invoice": invoice, "table": table}[mode](path)
     except ExtractError as e:
         result = {"error": str(e)}
     json.dump(result, sys.stdout)

@@ -12,20 +12,6 @@ QUESTION = "Mức lương khởi điểm kỹ sư"
 TEXT = "Mức lương khởi điểm kỹ sư là 18 triệu đồng"
 
 
-@pytest.fixture
-def index_all(app):
-    async def run() -> None:
-        while await worker.index_next(app.state.db, app.state.gateway):
-            pass
-
-    return run
-
-
-@pytest.fixture
-async def departments(db, people) -> dict[str, int]:
-    return {r["name"]: r["id"] for r in await db.fetch("SELECT id, name FROM departments")}
-
-
 async def upload(client, text=TEXT, name="luong.txt", **form):
     data = {k: str(v) for k, v in form.items()}
     content = text if isinstance(text, bytes) else text.encode()
@@ -277,15 +263,15 @@ async def test_upload_during_indexing_is_not_overwritten_by_the_old_file(
     client_for, app, monkeypatch, index_all
 ):
     started, resume = asyncio.Event(), asyncio.Event()
-    read = worker.read_chunks
+    read = worker.jobs.read_file
 
-    async def slow(document):
-        chunks = await read(document)
+    async def slow(path):
+        chunks = await read(path)
         started.set()
         await resume.wait()
         return chunks
 
-    monkeypatch.setattr(worker, "read_chunks", slow)
+    monkeypatch.setattr(worker.jobs, "read_file", slow)
     async with client_for("manager") as manager:
         await upload(manager)
         task = asyncio.create_task(worker.index_next(app.state.db, app.state.gateway))

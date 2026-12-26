@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints
 
 from .. import audit
-from ..deps import Admin, ClientIp, Db, Manager, api_error
+from ..deps import Admin, App, ClientIp, Db, Manager, api_error
 from ..security import hash_password, temporary_password
 
 router = APIRouter(prefix="/api/admin")
@@ -41,6 +41,10 @@ class DepartmentUpdate(BaseModel):
     daily_requests_per_user: DailyLimit | None = None
 
 
+class DepartmentApps(BaseModel):
+    apps: set[App]
+
+
 class UserCreate(BaseModel):
     email: Email
     full_name: Name
@@ -60,7 +64,8 @@ async def list_departments(_: Admin, db: Db) -> list[dict]:
     rows = await db.fetch(
         "SELECT d.*, count(u.id) FILTER (WHERE u.is_active) AS active_users,"
         " ARRAY(SELECT owner_id FROM department_access WHERE reader_id = d.id ORDER BY 1)"
-        " AS readable_departments"
+        " AS readable_departments,"
+        " ARRAY(SELECT app FROM department_apps WHERE department_id = d.id ORDER BY 1) AS apps"
         " FROM departments d LEFT JOIN users u ON u.department_id = d.id"
         " GROUP BY d.id ORDER BY d.name"
     )
@@ -111,6 +116,32 @@ async def update_department(
     except asyncpg.UniqueViolationError:
         raise api_error(409, "department_exists") from None
     return dict(row)
+
+
+@router.put("/departments/{department_id}/apps")
+async def set_apps(
+    department_id: int, body: DepartmentApps, admin: Admin, db: Db, ip: ClientIp
+) -> dict:
+    """Replaces the list of apps this department runs."""
+    apps = sorted(body.apps)
+    async with db.acquire() as conn, conn.transaction():
+        name = await conn.fetchval(
+            "SELECT name FROM departments WHERE id = $1 FOR UPDATE", department_id
+        )
+        if not name:
+            raise api_error(404, "not_found")
+        before = await conn.fetch(
+            "DELETE FROM department_apps WHERE department_id = $1 RETURNING app", department_id
+        )
+        await conn.executemany(
+            "INSERT INTO department_apps (department_id, app) VALUES ($1, $2)",
+            [(department_id, app) for app in apps],
+        )
+        await audit.record(
+            conn, "department.apps", actor=admin, target=name, ip=ip,
+            before=sorted(r["app"] for r in before), after=apps,
+        )
+    return {"apps": apps}
 
 
 @router.get("/users")

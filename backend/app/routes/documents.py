@@ -1,6 +1,6 @@
 """Documents, source folders and who can read them."""
 import asyncio
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
 import asyncpg
@@ -9,7 +9,6 @@ from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field
 
 from .. import audit, storage
-from ..config import settings
 from ..deps import Admin, ClientIp, CurrentUser, Db, User, api_error
 from ..documents import READABLE, store_version
 
@@ -97,14 +96,7 @@ async def upload(
     if not _can_manage(user, department_id):
         await audit.record(db, "document.upload", actor=user, outcome="denied", ip=ip)
         raise api_error(403, "forbidden")
-    # Browsers on Windows may send a full path.
-    name = PureWindowsPath(file.filename or "").name[:200]
-    limit = settings.max_upload_mb * 1024 * 1024
-    data = await file.read(limit + 1)
-    if len(data) > limit:
-        raise api_error(413, "file_too_large", max_mb=settings.max_upload_mb)
-    if not data or not storage.is_supported(name, data[:8]):
-        raise api_error(415, "unsupported_file", supported=sorted(storage.SIGNATURES))
+    name, data = await storage.read_upload(file, storage.SIGNATURES)
 
     changes = {k: v for k, v in (
         ("company_wide", company_wide), ("confidentiality", confidentiality)) if v is not None}

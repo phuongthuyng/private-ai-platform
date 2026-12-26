@@ -19,8 +19,15 @@ from .deps import User, api_error
 
 log = logging.getLogger(__name__)
 
-Purpose = Literal["chat", "documents"]
+Purpose = Literal["chat", "documents", "helpdesk", "invoices", "sheets"]
+# Run by the worker, one per uploaded file or ticket: these count against the
+# department's tokens but not against a person's questions of the day.
+BACKGROUND = ["indexing", "helpdesk", "invoices"]
 _QUOTA_LOCK = 7_301_002
+
+
+class ModelError(Exception):
+    """The message is an error code."""
 
 
 class Gateway:
@@ -55,16 +62,17 @@ class Gateway:
                     (day + interval '1 day') AT TIME ZONE $3 AS next_day,
                     (month + interval '1 month') AT TIME ZONE $3 AS next_month,
                     (SELECT count(*) FROM llm_requests WHERE user_id = $2
-                        AND status <> 'rejected' AND at >= day AT TIME ZONE $3) AS requests,
+                        AND status <> 'rejected' AND at >= day AT TIME ZONE $3
+                        AND purpose <> ALL($4)) AS requests,
                     (SELECT coalesce(sum(prompt_tokens + completion_tokens), 0)
                         FROM llm_requests WHERE department_id = d.id AND purpose <> 'indexing'
                         AND at >= month AT TIME ZONE $3) AS tokens
                 FROM departments d, period WHERE d.id = $1
                 """,
-                user.department_id, user.id, self._settings.timezone,
+                user.department_id, user.id, self._settings.timezone, BACKGROUND,
             )
             daily, monthly = q["daily_requests_per_user"], q["monthly_token_quota"]
-            if daily is not None and q["requests"] >= daily:
+            if daily is not None and purpose not in BACKGROUND and q["requests"] >= daily:
                 raise api_error(
                     429, "daily_limit_reached", resets_at=q["next_day"].isoformat()
                 )
@@ -82,6 +90,7 @@ class Gateway:
     async def stream(
         self, request_id: int, model: str, messages: list[dict],
         embedding_tokens: int = 0, temperature: float | None = None,
+        schema: dict | None = None,
     ) -> AsyncIterator[dict]:
         """Yields {"token"}, {"status"}, {"error"} and a final {"done"} event."""
         started = time.monotonic()
@@ -101,7 +110,7 @@ class Gateway:
                 # Replaced by the real count at the end. Counted from here so that
                 # closing the page early does not make a request free.
                 prompt_tokens = sum(len(m["content"]) for m in messages) // 4
-                async for chunk in self._generate(model, messages, temperature):
+                async for chunk in self._generate(model, messages, temperature, schema):
                     if token := chunk.get("message", {}).get("content"):
                         completion_tokens += 1
                         yield {"token": token}
@@ -133,6 +142,23 @@ class Gateway:
                     request_id, status, prompt_tokens + embedding_tokens, completion_tokens,
                     int((time.monotonic() - started) * 1000),
                 )
+
+    async def complete(
+        self, user: User, purpose: Purpose, messages: list[dict],
+        schema: dict | None = None, embedding_tokens: int = 0,
+    ) -> str:
+        """The whole answer at once. With a schema it is JSON of that shape."""
+        request_id, model = await self.reserve(user, purpose)
+        text = ""
+        async for event in self.stream(
+            request_id, model, messages, embedding_tokens, temperature=0, schema=schema
+        ):
+            text += event.get("token", "")
+            if error := event.get("error"):
+                raise ModelError(error)
+            if event.get("truncated"):
+                raise ModelError("answer_too_long")
+        return text
 
     async def finish(
         self, request_id: int, status: str, prompt_tokens: int = 0,
@@ -169,7 +195,7 @@ class Gateway:
         return vectors
 
     async def _generate(
-        self, model: str, messages: list[dict], temperature: float | None
+        self, model: str, messages: list[dict], temperature: float | None, schema: dict | None
     ) -> AsyncIterator[dict]:
         payload = {
             "model": model,
@@ -177,6 +203,7 @@ class Gateway:
             "stream": True,
             # Hidden reasoning is slow and would use up the answer's token limit.
             "think": False,
+            **({"format": schema} if schema else {}),
             "options": {
                 "num_ctx": self._settings.model_context,
                 "num_predict": self._settings.max_output_tokens,

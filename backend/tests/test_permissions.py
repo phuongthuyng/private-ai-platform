@@ -21,6 +21,7 @@ ADMIN_ONLY = [
     ("POST", "/api/admin/sources/1/sync"),
     ("DELETE", "/api/admin/sources/1"),
     ("PUT", "/api/admin/departments/1/readable"),
+    ("PUT", "/api/admin/departments/1/apps"),
 ]
 MANAGER_TOO = [("GET", "/api/admin/users"), ("GET", "/api/admin/usage")]
 

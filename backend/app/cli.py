@@ -33,9 +33,14 @@ DEMO_USERS = [
 # folder below SOURCES_PATH, department, company-wide, confidentiality
 DEMO_SOURCES = [
     ("chung", "Nhân sự", True, "internal"),
+    ("cntt", "IT", True, "internal"),
     ("nhan-su", "Nhân sự", False, "confidential"),
     ("ke-toan", "Kế toán", False, "internal"),
 ]
+
+
+# department, apps it runs
+DEMO_APPS = [("Nhân sự", ["hr"]), ("Kế toán", ["invoices", "sheets"]), ("IT", ["helpdesk"])]
 
 
 async def create_admin(pool: asyncpg.Pool, email: str, name: str, password: str) -> None:
@@ -43,6 +48,10 @@ async def create_admin(pool: asyncpg.Pool, email: str, name: str, password: str)
     password_hash = await hash_password(password)
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("INSERT INTO departments (name) VALUES ('IT') ON CONFLICT DO NOTHING")
+        await conn.execute(
+            "INSERT INTO department_apps SELECT id, 'helpdesk' FROM departments WHERE name = 'IT'"
+            " ON CONFLICT DO NOTHING"
+        )
         await conn.execute(
             "INSERT INTO users"
             " (email, full_name, password_hash, role, department_id, must_change_password)"
@@ -63,6 +72,12 @@ async def seed_demo(pool: asyncpg.Pool) -> str | None:
                 "INSERT INTO departments (name, monthly_token_quota, daily_requests_per_user)"
                 " VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
                 *department,
+            )
+        for department, apps in DEMO_APPS:
+            await conn.execute(
+                "INSERT INTO department_apps SELECT id, unnest($2::text[]) FROM departments"
+                " WHERE name = $1 ON CONFLICT DO NOTHING",
+                department, apps,
             )
         for email, name, role, department in DEMO_USERS:
             user_id = await conn.fetchval(

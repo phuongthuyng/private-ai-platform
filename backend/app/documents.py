@@ -32,19 +32,24 @@ def to_vector(values: list[float]) -> str:
 
 
 async def search(
-    db: Any, department_id: int, embedding: list[float], limit: int, min_score: float
+    db: Any, department_id: int, embedding: list[float], limit: int, min_score: float,
+    app: str | None = None,
 ) -> list[Hit]:
-    """Access is part of the query, so unreadable text never leaves the database."""
+    """Access is part of the query, so unreadable text never leaves the database.
+
+    `app` narrows the search to documents of the departments that run it.
+    """
     rows = await db.fetch(
         f"""
         SELECT * FROM (
             SELECT d.id AS document_id, d.name, d.version, c.location, c.content,
                    1 - (c.embedding <=> $2::text::vector) AS score, c.id AS chunk_id
             FROM chunks c JOIN documents d ON d.id = c.document_id
-            WHERE {READABLE}
+            WHERE {READABLE} AND ($5::text IS NULL OR d.department_id IN (
+                SELECT department_id FROM department_apps WHERE app = $5))
         ) hits WHERE score >= $4 ORDER BY score DESC LIMIT $3
         """,
-        department_id, to_vector(embedding), limit, min_score,
+        department_id, to_vector(embedding), limit, min_score, app,
     )
     return [Hit(**r) for r in rows]
 

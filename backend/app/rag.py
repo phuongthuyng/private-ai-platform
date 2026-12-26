@@ -20,15 +20,21 @@ Quy tắc:
 REMINDER = f"""Trả lời câu hỏi trên bằng một hoặc hai câu, theo đúng các đoạn trích.
 Nếu không đoạn nào nói về điều được hỏi, chỉ viết: {NOT_FOUND}"""
 
+STEPS = f"""Hướng dẫn người dùng tự xử lý bằng 2 đến 4 bước theo đúng các đoạn trích.
+Viết danh sách đánh số, mỗi bước một câu ngắn. Không thêm bước không có trong đoạn trích.
+Nếu không đoạn nào nói về lỗi này, chỉ viết: {NOT_FOUND}"""
+
 REFUSAL = re.compile(r"không (tìm thấy thông tin|nói rõ|đề cập|nhắc đến)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+(?:[.,/:]\d+)*")
 WORD = re.compile(r"\w+")
+LIST_MARK = re.compile(r"^\s*(?:\d+[.)]|Bước \d+[.:])\s", re.MULTILINE)
 # An answer sharing fewer of its words with a passage did not come from it.
 MIN_SUPPORT = 0.4
 
 
 async def retrieve(
-    gateway: Gateway, db: Any, department_id: int, question: str, previous: str | None
+    gateway: Gateway, db: Any, department_id: int, question: str, previous: str | None,
+    app: str | None = None,
 ) -> tuple[list[Hit], list[float], int]:
     """Returns the hits, the question's embedding and the tokens used."""
     tokens = 0
@@ -37,28 +43,30 @@ async def retrieve(
         [embedding], used = await gateway.embed([text])
         tokens += used
         hits = await search(
-            db, department_id, embedding, settings.rag_top_k, settings.rag_min_score
+            db, department_id, embedding, settings.rag_top_k, settings.rag_min_score, app
         )
         if hits:
             break
     return hits, embedding, tokens
 
 
-def build_messages(question: str, previous: str | None, hits: list[Hit]) -> list[dict]:
+def build_messages(
+    question: str, previous: str | None, hits: list[Hit], reminder: str = REMINDER
+) -> list[dict]:
     # Without angle brackets a document cannot close its own tag and pose as instructions.
     excerpts = "\n".join(
-        f'<doan so="{i}" nguon="{_plain(h.name)}, {_plain(h.location)}">\n'
-        f"{_plain(h.content)}\n</doan>"
+        f'<doan so="{i}" nguon="{plain(h.name)}, {plain(h.location)}">\n'
+        f"{plain(h.content)}\n</doan>"
         for i, h in enumerate(hits, 1)
     )
     context = f"Câu hỏi trước đó: {previous[:500]}\n" if previous else ""
     return [
         {"role": "system", "content": PROMPT},
-        {"role": "user", "content": f"{excerpts}\n\n{context}Câu hỏi: {question}\n\n{REMINDER}"},
+        {"role": "user", "content": f"{excerpts}\n\n{context}Câu hỏi: {question}\n\n{reminder}"},
     ]
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     return text.replace("<", "‹").replace(">", "›").replace('"', "'")
 
 
@@ -71,6 +79,7 @@ def check_sources(answer: str, question: str, hits: list[Hit]) -> tuple[list[int
     words = [set(WORD.findall(p)) for p in passages]
     numbers = [set(NUMBER.findall(p)) for p in passages]
     answer_words = set(WORD.findall(answer.lower()))
+    answer = LIST_MARK.sub("", answer)
     # Numbers repeated from the question say nothing about where the answer came from.
     missing = set(NUMBER.findall(answer)) - set(NUMBER.findall(question))
     chosen: list[int] = []
@@ -100,7 +109,7 @@ def sources_event(hits: list[Hit]) -> dict:
 
 async def answer(
     gateway: Gateway, request_id: int, model: str, question: str, previous: str | None,
-    hits: list[Hit], embedding_tokens: int,
+    hits: list[Hit], embedding_tokens: int, reminder: str = REMINDER,
 ) -> AsyncIterator[dict]:
     """Adds {"sources"} to the gateway's events, and "cited" to the last one."""
     if not hits:
@@ -110,7 +119,7 @@ async def answer(
         return
     yield sources_event(hits)
     text = ""
-    messages = build_messages(question, previous, hits)
+    messages = build_messages(question, previous, hits, reminder)
     async for event in gateway.stream(request_id, model, messages, embedding_tokens, 0.1):
         text += event.get("token", "")
         if event.get("done"):

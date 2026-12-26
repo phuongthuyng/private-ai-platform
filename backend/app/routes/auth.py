@@ -1,11 +1,22 @@
 from datetime import timedelta
+from typing import get_args
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
 from .. import audit
 from ..config import settings
-from ..deps import SESSION_COOKIE, ClientIp, CurrentUser, Db, SessionUser, api_error
+from ..deps import (
+    SESSION_COOKIE,
+    App,
+    ClientIp,
+    CurrentUser,
+    Db,
+    SessionUser,
+    api_error,
+    can_use,
+)
+from ..documents import READABLE
 from ..security import hash_password, new_token, verify_password
 
 router = APIRouter(prefix="/api")
@@ -100,6 +111,13 @@ async def me(user: SessionUser, request: Request, db: Db) -> dict:
         "department_id": user.department_id,
         "readable_departments": [r["name"] for r in readable],
         "must_change_password": user.must_change_password,
+        "apps": [app for app in get_args(App) if can_use(user, app)],
+        "hr_documents": await db.fetchval(
+            f"SELECT count(*) FROM documents d JOIN department_apps o"
+            f" ON o.department_id = d.department_id AND o.app = 'hr'"
+            f" WHERE {READABLE} AND EXISTS (SELECT 1 FROM chunks WHERE document_id = d.id)",
+            user.department_id,
+        ),
         "document_model": await request.app.state.gateway.model_for("documents"),
         "chat_model": await request.app.state.gateway.model_for("chat"),
         "max_upload_mb": settings.max_upload_mb,

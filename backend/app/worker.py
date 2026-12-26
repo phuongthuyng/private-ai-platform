@@ -1,54 +1,26 @@
-"""Background process: syncs source folders and indexes documents."""
+"""Background process: indexes documents."""
 import asyncio
-import json
 import logging
-import sys
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from . import db as database
-from . import sources, storage
+from . import jobs, sources, storage
 from .config import settings
 from .documents import to_vector
 from .gateway import Gateway
 
 log = logging.getLogger("worker")
-MAX_ATTEMPTS = 3
 EMBED_BATCH = 8
 _WORKER_LOCK = 7_301_003
-
-
-class IndexingError(Exception):
-    """Permanent: trying again would give the same result."""
-
-
-async def read_chunks(document: Any) -> list[dict]:
-    path = storage.file_path(document["id"], document["sha256"], document["name"])
-    process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "app.extract", str(path),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), settings.extract_timeout)
-    except TimeoutError:
-        raise IndexingError("took_too_long") from None
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
-    if process.returncode:
-        log.error("extract %s: %s", document["id"], err.decode(errors="replace")[-1000:])
-        raise IndexingError("unreadable_file")
-    result = json.loads(out)
-    if "error" in result:
-        raise IndexingError(result["error"])
-    return result["chunks"]
+JOBS: dict[str, jobs.Handler] = {}
 
 
 async def index(db: Any, gateway: Gateway, document: Any) -> None:
-    chunks = await read_chunks(document)
+    path = storage.file_path(document["id"], document["sha256"], document["name"])
+    chunks = (await jobs.read_file(path))["chunks"]
     title = document["name"].rsplit(".", 1)[0]
     vectors: list[list[float]] = []
     for i in range(0, len(chunks), EMBED_BATCH):
@@ -88,12 +60,12 @@ async def index_next(db: Any, gateway: Gateway) -> bool:
     status, error = None, None
     try:
         await index(db, gateway, document)
-    except IndexingError as e:
+    except jobs.JobError as e:
         status, error = "failed", str(e)
     except httpx.HTTPError:
         log.exception("embedding document %s", document["id"])
         error = "model_unavailable"
-        status = "failed" if document["attempts"] >= MAX_ATTEMPTS else "queued"
+        status = "failed" if document["attempts"] >= jobs.MAX_ATTEMPTS else "queued"
     except Exception:
         log.exception("indexing document %s", document["id"])
         status, error = "failed", "internal_error"
@@ -111,7 +83,7 @@ async def recover(db: Any) -> None:
     await db.execute(
         "UPDATE documents SET status = CASE WHEN attempts >= $1 THEN 'failed' ELSE 'queued' END,"
         " error = CASE WHEN attempts >= $1 THEN 'internal_error' END WHERE status = 'processing'",
-        MAX_ATTEMPTS,
+        jobs.MAX_ATTEMPTS,
     )
 
 
@@ -131,6 +103,21 @@ async def sync_due(db: Any) -> None:
         log.info("sync %s: %s", source["path"], await sources.sync(db, source))
 
 
+async def index_documents(db: Any, gateway: Gateway) -> None:
+    while True:
+        await sync_due(db)
+        await delete_old_conversations(db)
+        if not await index_next(db, gateway):
+            await asyncio.sleep(2)
+
+
+async def run_jobs(db: Any, gateway: Gateway, *tables: str) -> None:
+    while True:
+        ran = [await jobs.run_next(db, gateway, table, JOBS[table]) for table in tables]
+        if not any(ran):
+            await asyncio.sleep(1)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -142,12 +129,10 @@ async def main() -> None:
         await lock.execute("SELECT pg_advisory_lock($1)", _WORKER_LOCK)
         gateway = Gateway(db, client, settings)
         await recover(db)
+        for table in JOBS:
+            await jobs.recover(db, table)
         log.info("ready")
-        while True:
-            await sync_due(db)
-            await delete_old_conversations(db)
-            if not await index_next(db, gateway):
-                await asyncio.sleep(2)
+        await index_documents(db, gateway)
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ async def overview(_: Admin, db: Db) -> list[dict]:
                    AS average_ms
         FROM days LEFT JOIN llm_requests r ON r.at >= day::timestamp AT TIME ZONE $1
             AND r.at < (day + 1)::timestamp AT TIME ZONE $1
-            AND r.purpose <> 'indexing' AND r.status <> 'rejected'
+            AND r.purpose IN ('chat', 'documents') AND r.status <> 'rejected'
         GROUP BY day ORDER BY day
         """,
         settings.timezone,

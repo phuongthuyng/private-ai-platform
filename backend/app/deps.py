@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import asyncpg
 from fastapi import Depends, HTTPException, Request
@@ -10,6 +11,7 @@ from .config import settings
 from .security import hash_token
 
 SESSION_COOKIE = "session"
+App = Literal["hr", "helpdesk", "invoices", "sheets"]
 
 
 @dataclass(frozen=True)
@@ -21,7 +23,8 @@ class User:
     department_id: int
     department: str
     must_change_password: bool
-    session_id: int
+    session_id: int = 0
+    apps: tuple[str, ...] = ()
 
 
 def api_error(status: int, code: str, **extra: Any) -> HTTPException:
@@ -51,14 +54,15 @@ async def session_user(request: Request, db: Db) -> User:
         WHERE s.token_hash = $1 AND u.id = s.user_id AND u.is_active
           AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
         RETURNING u.id, u.email, u.full_name, u.role, u.department_id,
-                  d.name AS department, u.must_change_password, s.id AS session_id
+                  d.name AS department, u.must_change_password, s.id AS session_id,
+                  ARRAY(SELECT app FROM department_apps WHERE department_id = d.id) AS apps
         """,
         hash_token(token),
         timedelta(minutes=settings.session_idle_minutes),
     )
     if not row:
         raise api_error(401, "not_authenticated")
-    return User(**row)
+    return User(**{**row, "apps": tuple(row["apps"])})
 
 
 # For the few endpoints a user needs before choosing their own password.
@@ -74,9 +78,14 @@ async def current_user(user: SessionUser) -> User:
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-def require_role(*roles: str):
+def can_use(user: User, app: str) -> bool:
+    # Managers read reports about their department whatever it does.
+    return app in user.apps or (app == "sheets" and user.role == "dept_manager")
+
+
+def _require(allowed: Callable[[User], bool]):
     async def check(request: Request, user: CurrentUser, db: Db, ip: ClientIp) -> User:
-        if user.role not in roles:
+        if not allowed(user):
             await audit.record(
                 db, "access", actor=user, outcome="denied", ip=ip,
                 target=f"{request.method} {request.url.path}",
@@ -85,6 +94,14 @@ def require_role(*roles: str):
         return user
 
     return check
+
+
+def require_role(*roles: str):
+    return _require(lambda user: user.role in roles)
+
+
+def require_app(app: App) -> Any:
+    return Depends(_require(lambda user: can_use(user, app)))
 
 
 Admin = Annotated[User, Depends(require_role("admin"))]

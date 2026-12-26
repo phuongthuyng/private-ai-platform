@@ -1,6 +1,7 @@
 """Saved conversations. Only their owner can read them, admins included."""
 from typing import Annotated, Any
 
+import asyncpg
 from fastapi import APIRouter
 from pydantic import BaseModel, StringConstraints
 
@@ -21,9 +22,11 @@ class Rename(BaseModel):
     ]
 
 
-async def history(db: Any, user: User, conversation_id: int) -> list[dict]:
-    """The latest messages that fit, oldest first."""
-    await _check_owner(db, user, conversation_id)
+async def history(
+    db: Any, user: User, conversation_id: int
+) -> tuple[list[dict], str | None]:
+    """The latest messages that fit, oldest first, and the assistant they were for."""
+    conversation = await _get(db, user, conversation_id)
     rows = await db.fetch(
         "SELECT role, content FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2",
         conversation_id, HISTORY_MESSAGES,
@@ -35,15 +38,16 @@ async def history(db: Any, user: User, conversation_id: int) -> list[dict]:
         if size > HISTORY_CHARS:
             break
         kept.insert(0, dict(row))
-    return kept
+    return kept, conversation["assistant"]
 
 
-async def create(db: Any, user: User, question: str) -> int:
+async def create(db: Any, user: User, question: str, assistant: str | None) -> int:
     title = " ".join(question.split())
     if len(title) > TITLE_CHARS:
         title = title[:TITLE_CHARS].rsplit(" ", 1)[0] + "…"
     return await db.fetchval(
-        "INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id", user.id, title
+        "INSERT INTO conversations (user_id, title, assistant) VALUES ($1, $2, $3) RETURNING id",
+        user.id, title, assistant,
     )
 
 
@@ -70,13 +74,14 @@ async def save(db: Any, conversation_id: int, question: str, answer: str, detail
             )
 
 
-async def _check_owner(db: Any, user: User, conversation_id: int) -> str:
-    title = await db.fetchval(
-        "SELECT title FROM conversations WHERE id = $1 AND user_id = $2", conversation_id, user.id
+async def _get(db: Any, user: User, conversation_id: int) -> asyncpg.Record:
+    conversation = await db.fetchrow(
+        "SELECT id, title, assistant FROM conversations WHERE id = $1 AND user_id = $2",
+        conversation_id, user.id,
     )
-    if title is None:
+    if not conversation:
         raise api_error(404, "not_found")
-    return title
+    return conversation
 
 
 @router.get("")
@@ -91,7 +96,7 @@ async def list_conversations(user: CurrentUser, db: Db) -> list[dict]:
 
 @router.get("/{conversation_id}")
 async def get_conversation(conversation_id: int, user: CurrentUser, db: Db) -> dict:
-    title = await _check_owner(db, user, conversation_id)
+    conversation = await _get(db, user, conversation_id)
     rows = await db.fetch(
         "SELECT id, role, content, detail FROM messages WHERE conversation_id = $1 ORDER BY id",
         conversation_id,
@@ -106,12 +111,12 @@ async def get_conversation(conversation_id: int, user: CurrentUser, db: Db) -> d
     excerpts = {r["id"]: r["content"] for r in readable}
     for source in sources:
         source["excerpt"] = excerpts.get(source["chunk_id"])
-    return {"id": conversation_id, "title": title, "messages": messages}
+    return {**conversation, "messages": messages}
 
 
 @router.patch("/{conversation_id}", status_code=204)
 async def rename(conversation_id: int, body: Rename, user: CurrentUser, db: Db) -> None:
-    await _check_owner(db, user, conversation_id)
+    await _get(db, user, conversation_id)
     await db.execute(
         "UPDATE conversations SET title = $2 WHERE id = $1", conversation_id, body.title
     )
@@ -119,5 +124,5 @@ async def rename(conversation_id: int, body: Rename, user: CurrentUser, db: Db) 
 
 @router.delete("/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: int, user: CurrentUser, db: Db) -> None:
-    await _check_owner(db, user, conversation_id)
+    await _get(db, user, conversation_id)
     await db.execute("DELETE FROM conversations WHERE id = $1", conversation_id)
