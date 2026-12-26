@@ -3,10 +3,11 @@ import type { Phase } from "@/components/answer";
 import { api, request } from "./api";
 import { applyEvent, readEvents } from "./chat";
 import { ApiError, errorText } from "./errors";
-import type { Message } from "./types";
+import type { Assistant, Message } from "./types";
 
 interface Saved {
   title: string;
+  assistant: Assistant | null;
   messages: Message[];
 }
 
@@ -14,10 +15,15 @@ interface Saved {
  * One conversation: loads it, sends questions and collects the streamed answer.
  * `onSaved` gets null when the page was left before the answer was complete.
  */
-export function useChat(openedId: number | null, onSaved: (id: number | null) => void) {
+export function useChat(
+  openedId: number | null,
+  onSaved: (id: number | null) => void,
+  newAssistant: Assistant | null = null,
+) {
   // A new conversation gets its id later, which must not load it again.
   const [initialId] = useState(openedId);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [assistant, setAssistant] = useState(newAssistant);
   const [phase, setPhase] = useState<Phase | null>(null);
   const [loading, setLoading] = useState(initialId !== null);
   const [error, setError] = useState<{ text: string; question?: string } | null>(null);
@@ -35,7 +41,10 @@ export function useChat(openedId: number | null, onSaved: (id: number | null) =>
     if (initialId === null) return stop;
     const controller = new AbortController();
     api<Saved>(`/api/conversations/${initialId}`, { signal: controller.signal })
-      .then((saved) => setMessages(saved.messages))
+      .then((saved) => {
+        setMessages(saved.messages);
+        setAssistant(saved.assistant);
+      })
       .catch((e: unknown) => {
         if (!controller.signal.aborted) setError({ text: errorText(e) });
       })
@@ -72,6 +81,7 @@ export function useChat(openedId: number | null, onSaved: (id: number | null) =>
             message: question,
             conversation_id: id.current,
             use_documents: useDocuments,
+            assistant,
           }),
         });
         const conversation = Number(response.headers.get("X-Conversation-Id"));
@@ -104,9 +114,9 @@ export function useChat(openedId: number | null, onSaved: (id: number | null) =>
         if (id.current) onSaved(left.current ? null : id.current);
       }
     },
-    [onSaved],
+    [onSaved, assistant],
   );
 
   const stop = useCallback(() => running.current?.abort(), []);
-  return { messages, phase, loading, error, send, stop };
+  return { messages, assistant, phase, loading, error, send, stop };
 }

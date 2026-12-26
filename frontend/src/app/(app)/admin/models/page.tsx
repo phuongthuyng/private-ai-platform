@@ -17,10 +17,9 @@ import {
   type Tone,
 } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { bytes } from "@/lib/format";
+import { bytes, PURPOSES } from "@/lib/format";
 import type { Models, Purpose } from "@/lib/types";
 
-const PURPOSES: Record<Purpose, string> = { chat: "Hỏi tự do", documents: "Hỏi đáp tài liệu" };
 const FIT: Record<Models["models"][number]["verdict"], { label: string; tone: Tone }> = {
   fast: { label: "Chạy trên GPU", tone: "success" },
   slow: { label: "Chạy trên CPU", tone: "warning" },

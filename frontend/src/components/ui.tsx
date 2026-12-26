@@ -99,6 +99,18 @@ export function Field({
   );
 }
 
+export function TextField({
+  label,
+  hint,
+  ...props
+}: ComponentProps<"textarea"> & { label: string; hint?: string }) {
+  return (
+    <Labelled label={label} hint={hint}>
+      {(id) => <textarea id={id} rows={4} {...props} className={`${CONTROL} field-sizing-content`} />}
+    </Labelled>
+  );
+}
+
 export function Select({ className = "", ...props }: ComponentProps<"select">) {
   return (
     <span className={`relative block ${className}`}>
@@ -396,6 +408,53 @@ export function Secret({ label, value }: { label: string; value: string }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Filters above a list, each with the number of items it shows. */
+export function Pills<T extends string>({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string;
+  items: { id: T; label: string; count?: number }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          aria-pressed={item.id === value}
+          onClick={() => onChange(item.id)}
+          className={`min-h-9 rounded-full border px-4 font-medium ${
+            item.id === value
+              ? "border-brand bg-brand-subtle text-brand"
+              : "bg-surface text-secondary hover:bg-canvas"
+          }`}
+        >
+          {item.label}
+          {item.count !== undefined && ` (${item.count})`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Facts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="space-y-2.5">
+      {items.map(([name, value]) => (
+        <div key={name} className="flex justify-between gap-4">
+          <dt className="shrink-0 text-secondary">{name}</dt>
+          <dd className="min-w-0 text-right font-medium break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

@@ -17,7 +17,8 @@ import {
   Table,
 } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import type { Department } from "@/lib/types";
+import { APPS } from "@/lib/format";
+import type { App, Department } from "@/lib/types";
 
 export default function DepartmentsPage() {
   return (
@@ -100,6 +101,12 @@ function Departments() {
   );
 }
 
+function toggled<T>(set: Set<T>, item: T): Set<T> {
+  const next = new Set(set);
+  if (!next.delete(item)) next.add(item);
+  return next;
+}
+
 function DepartmentDialog({
   department,
   others,
@@ -114,6 +121,7 @@ function DepartmentDialog({
   const { busy, error, run } = useAction();
   const [name, setName] = useState(department?.name ?? "");
   const [readable, setReadable] = useState(new Set(department?.readable_departments));
+  const [apps, setApps] = useState(new Set(department?.apps));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -132,6 +140,12 @@ function DepartmentDialog({
         await api(`/api/admin/departments/${id}/readable`, {
           method: "PUT",
           body: { department_ids: [...readable] },
+        });
+      }
+      if (apps.symmetricDifference(new Set(department?.apps)).size) {
+        await api(`/api/admin/departments/${id}/apps`, {
+          method: "PUT",
+          body: { apps: [...apps] },
         });
       }
     });
@@ -156,12 +170,7 @@ function DepartmentDialog({
                 key={d.id}
                 label={d.name}
                 checked={readable.has(d.id)}
-                onChange={(e) => {
-                  const next = new Set(readable);
-                  if (e.target.checked) next.add(d.id);
-                  else next.delete(d.id);
-                  setReadable(next);
-                }}
+                onChange={() => setReadable(toggled(readable, d.id))}
               />
             ))}
             <p className="text-xs text-tertiary">
@@ -169,6 +178,20 @@ function DepartmentDialog({
             </p>
           </fieldset>
         )}
+        <fieldset className="space-y-2.5">
+          <legend className="mb-2 font-medium">Ứng dụng của phòng</legend>
+          {(Object.keys(APPS) as App[]).map((app) => (
+            <Checkbox
+              key={app}
+              label={APPS[app]}
+              checked={apps.has(app)}
+              onChange={() => setApps(toggled(apps, app))}
+            />
+          ))}
+          <p className="text-xs text-tertiary">
+            Trưởng phòng nào cũng dùng được Phân tích bảng tính.
+          </p>
+        </fieldset>
         {error && <Notice>{error}</Notice>}
         <DialogActions>
           <Button onClick={onClose}>Hủy</Button>

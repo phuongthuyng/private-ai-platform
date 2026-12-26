@@ -1,4 +1,6 @@
 export type Role = "admin" | "dept_manager" | "user";
+export type App = "hr" | "helpdesk" | "invoices" | "sheets";
+export type Assistant = "hr" | "it";
 
 export interface Me {
   id: number;
@@ -8,6 +10,8 @@ export interface Me {
   department: string;
   department_id: number;
   readable_departments: string[];
+  apps: App[];
+  hr_documents: number;
   must_change_password: boolean;
   chat_model: string;
   document_model: string;
@@ -115,6 +119,7 @@ export interface Department {
   daily_requests_per_user: number | null;
   active_users: number;
   readable_departments: number[];
+  apps: App[];
 }
 
 export interface FolderSource {
@@ -149,7 +154,7 @@ export interface Day {
   average_ms: number | null;
 }
 
-export type Purpose = "chat" | "documents";
+export type Purpose = "chat" | "documents" | "helpdesk" | "invoices" | "sheets";
 
 export interface Models {
   routes: Record<Purpose, string>;
@@ -175,6 +180,171 @@ export interface AuditEntry {
   outcome: "ok" | "denied";
   ip: string | null;
   detail: Record<string, unknown>;
+}
+
+type JobStatus = "queued" | "processing" | "done" | "failed";
+
+export type Category =
+  | "access"
+  | "account"
+  | "network"
+  | "hardware"
+  | "software"
+  | "printer"
+  | "other";
+export type Priority = "high" | "medium" | "low";
+
+export interface Ticket {
+  id: number;
+  title: string;
+  description: string;
+  device: string | null;
+  category: Category | null;
+  priority: Priority | null;
+  status: "new" | "in_progress" | "done";
+  requester_id: number;
+  requester: string;
+  department: string;
+  assignee_id: number | null;
+  assignee: string | null;
+  created_at: string;
+  due_at: string;
+  closed_at: string | null;
+  /** The fields below are only sent to the helpdesk. */
+  ai?: {
+    category?: Category;
+    priority?: Priority;
+    reason?: string;
+    draft?: string;
+    sources?: { document_id: number; chunk_id: number; name: string; location: string }[];
+    unverified_numbers?: string[];
+  };
+  job_status?: JobStatus;
+  job_error?: string | null;
+}
+
+export interface TicketDetail extends Ticket {
+  similar: number | null;
+  messages: {
+    id: number;
+    content: string;
+    internal: boolean;
+    created_at: string;
+    author_id: number;
+    author: string;
+  }[];
+}
+
+export interface InvoiceValues {
+  supplier: string | null;
+  tax_code: string | null;
+  number: string | null;
+  invoice_date: string | null;
+  subtotal: number | null;
+  vat: number | null;
+  total: number | null;
+  purchase_order: string | null;
+}
+
+export interface Invoice extends InvoiceValues {
+  id: number;
+  name: string;
+  size: number;
+  pages: number;
+  state: "reading" | "failed" | "missing" | "review" | "approved" | "returned";
+  problems: string[];
+  /** Fields whose value is printed on the invoice. */
+  found: (keyof InvoiceValues)[];
+  duplicate_of: number | null;
+  return_reason: string | null;
+  uploaded_by_name: string;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  job_error: string | null;
+  text?: string;
+}
+
+export interface SheetFile {
+  id: number;
+  name: string;
+  size: number;
+  sheet: string;
+  sheet_count: number;
+  saved: boolean;
+  created_at: string;
+  job_status: JobStatus;
+  job_error: string | null;
+  row_count: number;
+  month: string | null;
+  has_report: boolean;
+}
+
+export interface Column {
+  index: number;
+  name: string;
+  type: "amount" | "date" | "category" | "text" | "empty";
+  example: string;
+  distinct: number;
+  bad_count: number;
+  bad_rows: number[];
+}
+
+export interface ReportOptions {
+  amount: number;
+  group: number;
+  date: number | null;
+  description: number | null;
+  month: string | null;
+}
+
+export interface ReportRow {
+  row: number;
+  description: string;
+  date: string;
+  group: string;
+  amount: number;
+  times?: number;
+}
+
+export interface Finding {
+  id: number;
+  text: string;
+  group?: string;
+  row?: number;
+}
+
+export interface Report {
+  options: ReportOptions;
+  amount_name: string;
+  group_name: string;
+  previous_month: string | null;
+  counted: number;
+  skipped: { row: number; reason: string; value: string; description: string }[];
+  total: number;
+  previous_total: number | null;
+  change_percent: number | null;
+  groups: {
+    name: string;
+    amount: number;
+    rows: number;
+    share: number | null;
+    previous: number | null;
+    change: number | null;
+    change_percent: number | null;
+  }[];
+  top: ReportRow[];
+  unusual: ReportRow[];
+  facts: Finding[];
+}
+
+export interface SheetDetail extends SheetFile {
+  columns: Column[];
+  suggested: { [K in "amount" | "group" | "date" | "description"]: number | null };
+  months: string[];
+  report: Report | null;
+  /** null until the model was asked. Its text is null when no sentence held up. */
+  summary: { text: string | null } | null;
 }
 
 export interface Health {

@@ -1,4 +1,4 @@
-import type { Confidentiality, Role } from "./types";
+import type { App, Confidentiality, Purpose, Role } from "./types";
 
 export const ROLES: Record<Role, string> = {
   admin: "Quản trị viên",
@@ -13,12 +13,40 @@ export const CONFIDENTIALITY: Record<Confidentiality, string> = {
   secret: "Tối mật",
 };
 
+export const PURPOSES: Record<Purpose, string> = {
+  chat: "Hỏi tự do",
+  documents: "Hỏi đáp tài liệu",
+  helpdesk: "Phân loại yêu cầu IT",
+  invoices: "Đọc hóa đơn",
+  sheets: "Phân tích bảng tính",
+};
+
+export const APPS: Record<App, string> = {
+  hr: "Trợ lý nhân sự (tài liệu của phòng này)",
+  helpdesk: "Xử lý yêu cầu hỗ trợ IT",
+  invoices: "Trích xuất hóa đơn",
+  sheets: "Phân tích bảng tính",
+};
+
 const NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+const MONEY = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const DATE_TIME = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const RELATIVE = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
 
 export const number = (value: number) => NUMBER.format(value);
+export const money = (value: number) => MONEY.format(value);
 export const dateTime = (iso: string) => DATE_TIME.format(new Date(iso));
+
+/** "2026-12-18" as 18/12/2026, without going through a time zone. */
+export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+/** "2026-12" as 12/2026. */
+export const month = (value: string) => value.split("-").reverse().map(Number).join("/");
+
+/** Reads what money() shows: 1.250.000 or 1.250.000,50. NaN when it is not an amount. */
+export function parseMoney(text: string): number {
+  const plain = text.replace(/[\s.đ₫]/g, "").replace(",", ".");
+  return /^\d+(\.\d{1,2})?$/.test(plain) ? Number(plain) : NaN;
+}
 
 export function bytes(value: number): string {
   if (value >= 1e9) return `${number(value / 1e9)} GB`;

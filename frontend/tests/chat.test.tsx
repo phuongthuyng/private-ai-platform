@@ -32,8 +32,8 @@ describe("useChat", () => {
       JSON.parse((call as unknown as [string, RequestInit])[1].body as string),
     );
     expect(sent).toEqual([
-      { message: "Một", conversation_id: null, use_documents: true },
-      { message: "Hai", conversation_id: 7, use_documents: false },
+      { message: "Một", conversation_id: null, use_documents: true, assistant: null },
+      { message: "Hai", conversation_id: 7, use_documents: false, assistant: null },
     ]);
     expect(result.current.messages.map((m) => m.content)).toEqual([
       "Một",

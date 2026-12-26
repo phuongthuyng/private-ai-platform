@@ -18,14 +18,13 @@ import {
 } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
-import { number, tokens } from "@/lib/format";
+import { number, PURPOSES, tokens } from "@/lib/format";
 import type { Usage } from "@/lib/types";
 
 type Row = Usage["departments"][number];
 
-const PURPOSES: Record<string, string> = {
-  chat: "Hỏi tự do",
-  documents: "Hỏi đáp tài liệu",
+const NAMES: Record<string, string> = {
+  ...PURPOSES,
   indexing: "Đọc tài liệu mới (không tính hạn mức)",
 };
 const WARNING = 0.8;
@@ -57,7 +56,7 @@ function UsageView() {
             icon={Download}
             onClick={() =>
               downloadCsv(`muc-su-dung-${month.replace("/", "-")}.csv`, [
-                ["Phòng ban", "Câu hỏi", "Token đã dùng", "Hạn mức tháng", "Câu hỏi mỗi người, mỗi ngày"],
+                ["Phòng ban", "Lượt dùng AI", "Token đã dùng", "Hạn mức tháng", "Câu hỏi mỗi người, mỗi ngày"],
                 ...data.departments.map((d) => [
                   d.name,
                   d.requests,
@@ -77,7 +76,7 @@ function UsageView() {
       <Table
         head={[
           "Phòng ban",
-          "Câu hỏi",
+          "Lượt dùng AI",
           "Token đã dùng / hạn mức tháng",
           "Câu hỏi mỗi người, mỗi ngày",
           ...(admin ? [""] : []),
@@ -129,7 +128,7 @@ function UsageView() {
             data.purposes.map((p) => (
               <Bar
                 key={p.purpose}
-                label={PURPOSES[p.purpose] ?? p.purpose}
+                label={NAMES[p.purpose] ?? p.purpose}
                 note={`${tokens(p.tokens)} token`}
                 value={p.tokens / most}
               />

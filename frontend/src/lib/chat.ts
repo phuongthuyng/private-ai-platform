@@ -35,6 +35,25 @@ export function shownSources({ sources = [], cited = [] }: Message) {
   return used.length ? used : sources;
 }
 
+const STEP = /^\s*(?:\*\*)?(?:Bước\s+)?\d+[.):]\s*(.+)$/i;
+
+/** Splits numbered instructions from the text around them. Null when there are none. */
+export function readSteps(answer: string) {
+  const before: string[] = [];
+  const steps: string[] = [];
+  const after: string[] = [];
+  for (const line of answer.split("\n")) {
+    const step = STEP.exec(line)?.[1];
+    if (step && !after.length) steps.push(step.replaceAll("**", ""));
+    else if (!line.trim()) continue;
+    else if (!steps.length) before.push(line);
+    // Indented lines belong to the step above them.
+    else if (/^\s/.test(line) && !after.length) steps.push(`${steps.pop()}\n${line.trim()}`);
+    else after.push(line);
+  }
+  return steps.length > 1 ? { before: before.join("\n"), steps, after: after.join("\n") } : null;
+}
+
 const NUMBER = /(\d+(?:[.,/:]\d+)*)/;
 
 /** Marks the numbers of the answer inside a passage, so they can be compared at a glance. */

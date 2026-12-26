@@ -1,10 +1,10 @@
 "use client";
 
 import { Check, Copy, FileText, Lock, Search, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { shownSources } from "@/lib/chat";
+import { readSteps, shownSources } from "@/lib/chat";
 import { messageFor } from "@/lib/errors";
 import { number } from "@/lib/format";
 import type { Me, Message } from "@/lib/types";
@@ -34,13 +34,19 @@ export function Answer({
   message,
   phase,
   me,
+  asSteps,
   onOpenSources,
+  children,
 }: {
   message: Message;
   phase: Phase | null;
   me: Me;
+  /** Shows numbered instructions as steps to tick off. */
+  asSteps?: boolean;
   onOpenSources: () => void;
+  children?: ReactNode;
 }) {
+  const guide = asSteps && !phase ? readSteps(message.content) : null;
   const sources = shownSources(message);
   const answered = !phase && message.found !== false;
   const unsure = answered && sources.length > 0 && !message.cited?.length;
@@ -59,14 +65,15 @@ export function Answer({
         </div>
         {message.content && (
           <div className="answer">
-            {/* No links or images: a document could use one to send data to another site. */}
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              disallowedElements={["a", "img"]}
-              unwrapDisallowed
-            >
-              {message.content}
-            </Markdown>
+            {guide ? (
+              <>
+                <Text>{guide.before}</Text>
+                <Steps steps={guide.steps} />
+                <Text>{guide.after}</Text>
+              </>
+            ) : (
+              <Text>{message.content}</Text>
+            )}
           </div>
         )}
         {phase && (
@@ -111,8 +118,36 @@ export function Answer({
           </div>
         )}
         {!phase && message.content && <Footer message={message} />}
+        {!phase && children}
       </div>
     </article>
+  );
+}
+
+/** No links or images: a document could use one to send data to another site. */
+function Text({ children }: { children: string }) {
+  return (
+    <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["a", "img"]} unwrapDisallowed>
+      {children}
+    </Markdown>
+  );
+}
+
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <ol className="list-none! space-y-2! pl-0!">
+      {steps.map((step, i) => (
+        <li key={i}>
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3 has-checked:bg-canvas has-checked:text-tertiary">
+            <input type="checkbox" className="mt-1.5 size-4 shrink-0 accent-[#1f7d37]" />
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-subtle text-xs font-semibold text-brand">
+              {i + 1}
+            </span>
+            <span className="min-w-0 whitespace-pre-line">{step}</span>
+          </label>
+        </li>
+      ))}
+    </ol>
   );
 }
 

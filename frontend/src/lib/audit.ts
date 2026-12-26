@@ -1,5 +1,6 @@
 import { fileError } from "./errors";
-import { CONFIDENTIALITY, ROLES } from "./format";
+import { APPS, CONFIDENTIALITY, ROLES } from "./format";
+import { CATEGORIES, PRIORITIES, TICKET_STATUS } from "./tickets";
 import type { AuditEntry } from "./types";
 
 const ACTIONS: Record<string, string> = {
@@ -9,6 +10,7 @@ const ACTIONS: Record<string, string> = {
   "auth.logout": "Đăng xuất",
   "auth.password_change": "Đổi mật khẩu",
   "auth.session_revoke": "Đăng xuất một thiết bị",
+  "department.apps": "Đổi ứng dụng của phòng",
   "department.create": "Thêm phòng ban",
   "department.readable": "Đổi quyền xem tài liệu của phòng",
   "department.update": "Sửa phòng ban",
@@ -18,16 +20,30 @@ const ACTIONS: Record<string, string> = {
   "document.update": "Đổi quyền xem tài liệu",
   "document.upload": "Tải tài liệu lên",
   "documents.ask": "Hỏi trên tài liệu",
+  "invoice.approve": "Duyệt hóa đơn",
+  "invoice.delete": "Xóa hóa đơn",
+  "invoice.download": "Tải file hóa đơn",
+  "invoice.export": "Xuất hóa đơn ra Excel",
+  "invoice.return": "Trả lại hóa đơn",
+  "invoice.update": "Sửa hóa đơn",
+  "invoice.upload": "Tải hóa đơn lên",
   "model.route": "Đổi model",
+  "sheet.delete": "Xóa bảng tính",
+  "sheet.export": "Xuất báo cáo ra Excel",
+  "sheet.upload": "Tải bảng tính lên",
   "source.create": "Thêm nguồn tài liệu",
   "source.delete": "Gỡ nguồn tài liệu",
   "source.sync": "Đồng bộ nguồn tài liệu",
+  "ticket.create": "Gửi yêu cầu hỗ trợ",
+  "ticket.update": "Cập nhật yêu cầu hỗ trợ",
   "user.create": "Thêm người dùng",
   "user.reset_password": "Cấp lại mật khẩu",
   "user.update": "Sửa người dùng",
 };
 
 const FIELDS: Record<string, string> = {
+  assignee_id: "người phụ trách số",
+  category: "loại",
   company_wide: "toàn công ty",
   confidentiality: "mức bảo mật",
   daily_requests_per_user: "câu hỏi mỗi ngày",
@@ -36,8 +52,13 @@ const FIELDS: Record<string, string> = {
   is_active: "đang hoạt động",
   monthly_token_quota: "token mỗi tháng",
   name: "tên",
+  priority: "ưu tiên",
   role: "vai trò",
+  status: "trạng thái",
 };
+
+/** Elsewhere an empty value means that there is no limit. */
+const UNSET = new Set(["assignee_id", "category", "priority"]);
 
 const REASONS: Record<string, string> = {
   disabled: "Tài khoản đã khóa",
@@ -52,6 +73,9 @@ export const AUDIT_FILTERS = [
   { label: "Đăng nhập", query: "action=auth." },
   { label: "Hỏi tài liệu", query: "action=documents." },
   { label: "Tài liệu", query: "action=document." },
+  { label: "Yêu cầu hỗ trợ", query: "action=ticket." },
+  { label: "Hóa đơn", query: "action=invoice." },
+  { label: "Bảng tính", query: "action=sheet." },
   { label: "Người dùng", query: "action=user." },
   { label: "Phòng ban", query: "action=department." },
   { label: "Nguồn", query: "action=source." },
@@ -67,6 +91,11 @@ export function describe({ action, target, detail }: AuditEntry): string {
     if (blocked) return `${blocked} đoạn bị loại theo quyền`;
     return found ? `Tìm thấy ${found} tài liệu liên quan` : "Không có tài liệu phù hợp";
   }
+  if (action === "department.apps") {
+    const names = (apps: unknown) =>
+      Array.isArray(apps) && apps.length ? apps.map(show).join(", ") : "không có";
+    return `${target}: ${names(detail.before)} → ${names(detail.after)}`;
+  }
   const parts = [action.startsWith("auth.") ? null : target];
   if (typeof detail.reason === "string") parts.push(REASONS[detail.reason] ?? detail.reason);
   if (typeof detail.error === "string") parts.push(fileError(detail.error));
@@ -76,12 +105,18 @@ export function describe({ action, target, detail }: AuditEntry): string {
 
 function change(before: unknown, after: unknown): string {
   if (isRecord(before) && isRecord(after)) {
+    const value = (key: string, v: unknown) =>
+      v === null && UNSET.has(key) ? "chưa có" : show(v);
     return Object.keys(after)
-      .map((key) => `${FIELDS[key] ?? key}: ${show(before[key])} → ${show(after[key])}`)
+      .map((key) => `${FIELDS[key] ?? key}: ${value(key, before[key])} → ${value(key, after[key])}`)
       .join("; ");
   }
   return `${show(before)} → ${show(after)}`;
 }
+
+const STATUSES = Object.fromEntries(
+  Object.entries(TICKET_STATUS).map(([key, { label }]) => [key, label]),
+);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -91,5 +126,5 @@ function show(value: unknown): string {
   if (typeof value === "boolean") return value ? "có" : "không";
   if (Array.isArray(value)) return value.length ? `phòng số ${value.join(", ")}` : "không có";
   const text = String(value);
-  return { ...ROLES, ...CONFIDENTIALITY }[text] ?? text;
+  return { ...ROLES, ...CONFIDENTIALITY, ...APPS, ...CATEGORIES, ...PRIORITIES, ...STATUSES }[text] ?? text;
 }

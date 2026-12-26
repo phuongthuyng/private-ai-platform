@@ -1,16 +1,21 @@
 import {
   Building2,
   Cpu,
+  FileSpreadsheet,
   FileText,
   History,
+  Inbox,
   LayoutDashboard,
+  LayoutGrid,
+  LifeBuoy,
   type LucideIcon,
   MessageSquare,
+  ReceiptText,
   Server,
   Users,
   Waypoints,
 } from "lucide-react";
-import type { Role } from "./types";
+import type { App, Role } from "./types";
 
 export interface NavItem {
   href: string;
@@ -18,11 +23,17 @@ export interface NavItem {
   icon: LucideIcon;
   group?: string;
   managers?: boolean;
+  app?: App;
 }
 
-export const MAIN: NavItem[] = [
+const MAIN: NavItem[] = [
   { href: "/", label: "Trò chuyện", icon: MessageSquare },
   { href: "/documents", label: "Tài liệu", icon: FileText },
+  { href: "/apps", label: "Ứng dụng", icon: LayoutGrid },
+  { href: "/support", label: "Hỗ trợ IT", icon: LifeBuoy },
+  { href: "/support/queue", label: "Yêu cầu hỗ trợ", icon: Inbox, app: "helpdesk" },
+  { href: "/invoices", label: "Hóa đơn", icon: ReceiptText, app: "invoices" },
+  { href: "/sheets", label: "Phân tích bảng tính", icon: FileSpreadsheet, app: "sheets" },
 ];
 
 const ADMIN: NavItem[] = [
@@ -34,6 +45,17 @@ const ADMIN: NavItem[] = [
   { href: "/admin/usage", label: "Mức sử dụng", icon: Cpu, group: "Vận hành", managers: true },
   { href: "/admin/audit", label: "Nhật ký", icon: History, group: "Vận hành" },
 ];
+
+export const mainPages = (apps: App[]) =>
+  MAIN.filter(({ app }) => !app || apps.includes(app));
+
+/** The item whose address is the closest to the page's own. */
+export function activeHref(items: NavItem[], pathname: string): string | undefined {
+  return items
+    .map(({ href }) => href)
+    .filter((href) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+}
 
 /** Hides what the API would refuse anyway. The API is what enforces it. */
 export function adminPages(role: Role): NavItem[] {

@@ -4,9 +4,9 @@ import { ArrowLeft, Check, LogOut, Pencil, PenLine, Settings, Trash2, X } from "
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
-import { api, useAction } from "@/lib/api";
+import { api, useAction, useApi } from "@/lib/api";
 import { ROLES } from "@/lib/format";
-import { adminPages, MAIN, type NavItem } from "@/lib/nav";
+import { activeHref, adminPages, mainPages, type NavItem } from "@/lib/nav";
 import type { Conversation } from "@/lib/types";
 import { useApp } from "./app-context";
 import { Logo } from "./logo";
@@ -15,12 +15,20 @@ import { Avatar, Confirm, IconButton } from "./ui";
 const TOP_LINK =
   "flex min-h-10 items-center justify-center gap-2 rounded-md border border-strong bg-surface font-medium hover:bg-canvas";
 
+/** How often the number of open tickets is updated. */
+const TICKETS_CHECK_MS = 60_000;
+
 export function Sidebar() {
   const { me } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const inAdmin = pathname.startsWith("/admin");
   const pages = adminPages(me.role);
+  const main = mainPages(me.apps);
+  const { data: open } = useApi<{ queue: number | null }>(
+    me.apps.includes("helpdesk") ? "/api/tickets/summary" : null,
+    TICKETS_CHECK_MS,
+  );
   const { busy, run } = useAction();
 
   return (
@@ -45,9 +53,10 @@ export function Sidebar() {
             <Links
               items={
                 pages.length
-                  ? [...MAIN, { href: pages[0].href, label: "Quản trị", icon: Settings }]
-                  : MAIN
+                  ? [...main, { href: pages[0].href, label: "Quản trị", icon: Settings }]
+                  : main
               }
+              badges={{ "/support/queue": open?.queue ?? 0 }}
               pathname={pathname}
             />
             <Recent />
@@ -83,12 +92,20 @@ export function Sidebar() {
   );
 }
 
-function Links({ items, pathname }: { items: NavItem[]; pathname: string }) {
+function Links({
+  items,
+  pathname,
+  badges = {},
+}: {
+  items: NavItem[];
+  pathname: string;
+  badges?: Record<string, number>;
+}) {
+  const current = activeHref(items, pathname);
   return (
     <ul className="space-y-0.5">
       {items.map(({ href, label, icon: Icon, group }, i) => {
-        const active =
-          href === "/" || href === "/admin" ? pathname === href : pathname.startsWith(href);
+        const active = href === current;
         return (
           <li key={href}>
             {group && group !== items[i - 1]?.group && (
@@ -104,6 +121,12 @@ function Links({ items, pathname }: { items: NavItem[]; pathname: string }) {
               }`}
             >
               <Icon size={18} aria-hidden /> {label}
+              {badges[href] > 0 && (
+                <span className="ml-auto rounded-full bg-accent px-2 text-xs font-semibold text-on-accent">
+                  {badges[href]}
+                  <span className="sr-only"> đang mở</span>
+                </span>
+              )}
             </Link>
           </li>
         );
@@ -133,7 +156,7 @@ function RecentItem({ conversation: { id, title } }: { conversation: Conversatio
   const { reloadConversations } = useApp();
   const router = useRouter();
   const pathname = usePathname();
-  const active = useSearchParams().get("c") === String(id) && pathname === "/";
+  const active = useSearchParams().get("c") === String(id) && ["/", "/support"].includes(pathname);
   const [mode, setMode] = useState<"rename" | "delete" | null>(null);
   const { busy, error, run } = useAction();
 

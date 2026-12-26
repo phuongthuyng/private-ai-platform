@@ -17,7 +17,7 @@ const MESSAGES: Record<string, string> = {
   model_not_installed: "Model này chưa được tải về máy chủ.",
   insufficient_memory: "Máy chủ không đủ bộ nhớ cho model này.",
   file_too_large: "File quá lớn. Dung lượng tối đa là {max_mb} MB.",
-  unsupported_file: "Không hỗ trợ định dạng này. Dùng PDF, DOCX, XLSX, CSV, TXT hoặc MD.",
+  unsupported_file: "Không hỗ trợ định dạng này. Dùng file {supported}.",
   file_unchanged: "File này giống hệt bản đang có.",
   upload_in_progress: "File cùng tên đang được tải lên. Hãy đợi một lát.",
   confidential_cannot_be_company_wide: "Tài liệu Mật và Tối mật không thể mở cho toàn công ty.",
@@ -28,6 +28,17 @@ const MESSAGES: Record<string, string> = {
   department_exists: "Đã có phòng ban mang tên này.",
   email_exists: "Email này đã có tài khoản.",
   last_admin: "Đây là quản trị viên cuối cùng, không thể khóa hoặc đổi vai trò.",
+  answer_too_long: "Câu trả lời của model dài quá giới hạn. Hãy thử lại.",
+  not_an_agent: "Người này không thuộc bộ phận hỗ trợ.",
+  still_reading: "Hệ thống đang đọc file. Hãy đợi một lát.",
+  invoice_already_uploaded: "Hóa đơn này đã được tải lên trước đó.",
+  invoice_approved: "Hóa đơn đã duyệt nên không sửa được nữa.",
+  invoice_incomplete: "Hóa đơn còn thiếu thông tin bắt buộc.",
+  amounts_differ: "Tiền hàng cộng thuế không bằng tổng tiền.",
+  duplicate_invoice: "Đã có hóa đơn cùng số của nhà cung cấp này.",
+  nothing_approved: "Tháng này chưa có hóa đơn nào được duyệt.",
+  wrong_columns: "Cột đã chọn không phù hợp. Hãy chọn lại.",
+  no_report: "Chưa có báo cáo cho file này.",
   too_many_requests: "Thao tác quá nhanh. Hãy đợi vài giây rồi thử lại.",
   invalid_input: "Thông tin nhập chưa hợp lệ. Hãy kiểm tra lại.",
   network: "Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.",
@@ -47,26 +58,34 @@ export class ApiError extends Error {
 
 export function messageFor(code: string, detail: Record<string, unknown> = {}): string {
   const text = MESSAGES[code] ?? "Có lỗi xảy ra. Hãy thử lại, nếu vẫn lỗi thì liên hệ IT.";
-  return text.replace(/\{(\w+)\}/g, (_, key: string) =>
-    key === "resets_at" ? DATE.format(new Date(String(detail[key]))) : String(detail[key] ?? ""),
-  );
+  return text.replace(/\{(\w+)\}/g, (_, key: string) => {
+    const value = detail[key];
+    if (key === "resets_at") return DATE.format(new Date(String(value)));
+    if (Array.isArray(value)) return value.join(", ").replaceAll(".", "").toUpperCase();
+    return String(value ?? "");
+  });
 }
 
 export function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : messageFor("unknown");
 }
 
-/** Why a document or a folder could not be read, as reported by the worker. */
+/** Why a file or a folder could not be read, as reported by the worker. */
 const FILE_ERRORS: Record<string, string> = {
   no_text_found: "Không tìm thấy chữ trong file",
   unreadable_file: "File bị hỏng hoặc không đúng định dạng",
   password_protected: "File có đặt mật khẩu",
-  too_many_pages: "File quá nhiều trang (tối đa 500)",
+  too_many_pages: "File quá nhiều trang (tài liệu tối đa 500, hóa đơn tối đa 5)",
   too_many_rows: "Bảng tính quá nhiều dòng (tối đa 20.000)",
   file_too_large: "File quá lớn sau khi giải nén",
   took_too_long: "Xử lý quá lâu",
   ocr_failed: "Không nhận dạng được chữ trong bản scan",
-  model_unavailable: "Model tìm kiếm chưa phản hồi",
+  model_unavailable: "Model AI chưa phản hồi",
+  model_busy: "Model AI đang bận",
+  answer_too_long: "Câu trả lời của model dài quá giới hạn",
+  department_quota_reached: "Phòng ban đã dùng hết hạn mức tháng",
+  no_table_found: "Không tìm thấy bảng dữ liệu trong file",
+  no_amount_column: "Không tìm thấy cột số tiền trong bảng",
   folder_empty: "Thư mục trống bất thường, có thể ổ mạng đã mất kết nối",
   folder_not_found: "Không tìm thấy thư mục trong ổ chung",
   path_outside_share: "Thư mục nằm ngoài ổ chung",

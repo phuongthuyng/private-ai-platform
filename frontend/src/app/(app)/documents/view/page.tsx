@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogActions,
   Empty,
+  Facts,
   Loading,
   Notice,
 } from "@/components/ui";
@@ -136,7 +137,7 @@ function Details({ document: d, reload }: { document: Doc; reload: () => void })
     if (await run(() => api(path, { method: "DELETE" }))) router.replace("/documents");
   }
 
-  const facts = [
+  const facts: [string, string][] = [
     ["Phòng ban", d.department],
     ["Phiên bản", `${d.version} · ${dateTime(d.updated_at)}`],
     ["Dung lượng", bytes(d.size)],
@@ -159,14 +160,7 @@ function Details({ document: d, reload }: { document: Doc; reload: () => void })
           {d.chunks > 0 && "Trợ lý vẫn trả lời theo bản trước đó."}
         </Notice>
       )}
-      <dl className="space-y-2.5">
-        {facts.map(([name, value]) => (
-          <div key={name} className="flex justify-between gap-4">
-            <dt className="shrink-0 text-secondary">{name}</dt>
-            <dd className="min-w-0 text-right font-medium break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Facts items={facts} />
       <div className="space-y-3 border-t pt-5">
         <h2 className="font-sans text-base tracking-normal">Ai được xem</h2>
         <Reader icon={Building2} name={`Phòng ${d.department}`} note="Phòng sở hữu tài liệu" />
