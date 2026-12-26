@@ -71,7 +71,11 @@ export default function DocumentPage() {
 function Text({ id, target }: { id: number; target: number }) {
   const { data, error, reload } = useApi<Passage[]>(`/api/documents/${id}/text`);
   const marked = useRef<HTMLElement>(null);
-  useEffect(() => marked.current?.scrollIntoView({ block: "center" }), [data]);
+  // The braces matter: scrollIntoView returns a promise in newer browsers, and
+  // React would call it as the cleanup.
+  useEffect(() => {
+    marked.current?.scrollIntoView({ block: "center" });
+  }, [data]);
   if (!data) return <Loading error={error} reload={reload} />;
   return (
     <div className="mx-auto max-w-160 space-y-4">
