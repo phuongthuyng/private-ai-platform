@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Private AI Platform
 
-Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, giao diện web, Backend (chat, hỏi đáp tài liệu, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
+Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, giao diện web, Backend (chat, hỏi đáp tài liệu, ứng dụng phòng ban, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
 
 ## 1. Bài toán
 
@@ -85,15 +85,41 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 
 **Chất lượng.** Đo bằng bộ câu hỏi cố định có đáp án trong `samples/questions.json`. Cách đo và kết quả nằm trong [EVALUATION.md](EVALUATION.md).
 
-## 5. Phân tích bảng tính
+## 5. Ứng dụng phòng ban
 
-1. Người dùng tải file Excel hoặc CSV. Backend đọc file, nhận diện kiểu của từng cột và liệt kê các dòng lỗi.
-2. Người dùng xác nhận cột và chọn loại báo cáo.
-3. Backend tính tổng, so sánh và xếp hạng bằng code. Kết quả giống nhau mỗi lần chạy và kiểm thử được.
-4. Model chỉ nhận bảng đã tổng hợp và viết nhận xét. Con số nào trong nhận xét không có trong bảng thì nhận xét bị loại.
-5. Báo cáo ghi rõ số dòng đã tính và số dòng bị loại, mỗi nhận xét dẫn về các dòng gốc.
+Quyền dùng ứng dụng gán cho phòng ban ở trang Quản trị, không gắn với tên phòng. Quản trị viên không tự có quyền xem hóa đơn hay bảng tính. Mọi lượt gọi model vẫn đi qua AI Gateway, nên hạn mức và nhật ký áp dụng như khi trò chuyện.
 
-Model không tự cộng số vì LLM có thể tính sai mà câu trả lời vẫn trôi chảy.
+Nguyên tắc chung: model đọc và viết, code tính và kiểm tra, người dùng quyết định.
+
+**Trợ lý nhân sự và trợ lý IT.** Dùng lại luồng ở mục 4 nhưng chỉ tìm trong tài liệu của phòng phụ trách, để câu hỏi về lỗi máy tính không bị trả lời bằng nội quy lao động.
+
+**Hỗ trợ IT.** Khi có yêu cầu mới, worker nhờ model gợi ý loại, mức ưu tiên và soạn bản nháp trả lời.
+
+- Gợi ý chỉ có hiệu lực khi người xử lý chấp nhận. Bản nháp không tự gửi.
+- Bản nháp chỉ dùng tài liệu mà người gửi yêu cầu được đọc, vì nội dung sẽ gửi cho họ.
+- Câu nào nhận là đã làm hoặc hứa thời hạn bị loại khỏi bản nháp.
+- Hạn xử lý tính theo giờ làm việc: cao 1 giờ, trung bình 8 giờ, thấp 24 giờ.
+- Model lỗi thì yêu cầu vẫn được tạo và xử lý bằng tay.
+
+**Hóa đơn.**
+
+1. Worker lấy chữ từ PDF, hoặc OCR với bản scan và ảnh chụp.
+2. Model điền các trường theo một JSON schema cố định.
+3. Code đối chiếu từng giá trị với chữ trên hóa đơn, kiểm tra tiền hàng cộng thuế bằng tổng tiền, số kiểm tra của mã số thuế và hóa đơn trùng. Khi số tiền model chọn không khớp, code tìm lại theo nhãn trên hóa đơn.
+4. Người duyệt xem ảnh gốc cạnh các trường, sửa nếu cần rồi duyệt. Còn thiếu thông tin hoặc lệch tiền thì không duyệt được.
+5. Chỉ hóa đơn đã duyệt được xuất ra Excel.
+
+**Phân tích bảng tính.**
+
+1. Worker đọc file Excel hoặc CSV, nhận diện kiểu của từng cột và liệt kê các dòng lỗi.
+2. Người dùng xác nhận cột và chọn kỳ báo cáo.
+3. Code tính tổng, so sánh, xếp hạng và lập nhận xét. Kết quả giống nhau mỗi lần chạy và kiểm thử được.
+4. Model chỉ nhận các nhận xét đã tính để viết đoạn tóm tắt. Câu nào có con số, đối tượng hoặc chiều tăng giảm không khớp với một nhận xét thì bị loại; câu suy đoán nguyên nhân cũng vậy.
+5. Báo cáo ghi rõ dòng không tính được và lý do. Mỗi nhận xét dẫn về các dòng gốc.
+
+Model không tự cộng số vì LLM có thể tính sai mà câu trả lời vẫn trôi chảy. Bảng tính chỉ người tải lên xem được và tự xóa sau một ngày nếu không lưu.
+
+**Giới hạn.** Trên máy không có GPU, mỗi hóa đơn mất khoảng 1 đến 2 phút, và câu hỏi gửi trong lúc đó phải chờ tới lượt vì model xử lý từng yêu cầu một. Câu trả lời ở ô hỏi thêm về báo cáo chỉ được kiểm tra con số, không kiểm tra được con số có gắn đúng đối tượng hay không, nên giao diện hiện kèm số liệu để đối chiếu.
 
 ## 6. Tự động hóa có người duyệt
 

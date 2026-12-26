@@ -52,3 +52,28 @@ Khác với thiết kế:
 - Trang tổng quan không liệt kê câu hỏi chưa có câu trả lời, chỉ có tỷ lệ, vì quản trị viên không được đọc câu hỏi của nhân viên. Thay vào đó là danh sách việc cần xử lý.
 - Tải model mới bằng lệnh trên máy chủ, vì máy chủ model không có internet.
 - Đăng nhập SSO, quên mật khẩu, xác thực hai bước, thông báo và các ứng dụng phòng ban chưa hiện trên giao diện vì chưa có chức năng phía sau.
+
+## Giai đoạn 4: ứng dụng phòng ban
+
+Quyền dùng ứng dụng gán cho phòng ban (`department_apps`), không gắn với tên phòng. `admin` không tự có quyền xem hóa đơn hay bảng tính.
+
+| Màn hình | Đường dẫn | API | Bảng dữ liệu | Quyền | Test |
+|---|---|---|---|---|---|
+| 11 Trợ lý phòng ban | `/apps` | `GET /api/me` trả thêm `apps`, `hr_documents`; `PUT /api/admin/departments/{id}/apps` | `department_apps` | Mọi người; đổi quyền: `admin` | `test_apps.py` |
+| Trợ lý Nhân sự | `/?a=hr` | `POST /api/chat` với `assistant: "hr"` | `conversations.assistant` | Mọi người, chỉ tìm trong tài liệu của phòng Nhân sự mà người hỏi được đọc | `test_apps.py` |
+| 13, M3 Hỗ trợ IT | `/support` | `POST /api/chat` với `assistant: "it"`; `GET`, `POST /api/tickets`, `GET /api/tickets/summary` | `tickets` | Mọi người, chỉ thấy yêu cầu của mình | `test_tickets.py`, `apps.test.tsx` |
+| 14 Hàng đợi | `/support/queue` | `GET /api/tickets?scope=queue` | `tickets` | Phòng có ứng dụng `helpdesk` | `test_tickets.py` |
+| 15 Chi tiết yêu cầu | `/support/view?id={id}` | `GET`, `PATCH /api/tickets/{id}`, `POST /api/tickets/{id}/messages`, `POST /api/tickets/{id}/draft` | `tickets`, `ticket_messages` | Người gửi và phòng `helpdesk`; ghi chú nội bộ, gợi ý và bản nháp của AI chỉ `helpdesk` thấy | `test_tickets.py` |
+| 16 Hóa đơn | `/invoices` | `GET`, `POST /api/invoices`, `GET /api/invoices/export` | `invoices` | Phòng có ứng dụng `invoices`, chỉ hóa đơn của phòng mình | `test_invoices.py`, `apps.test.tsx` |
+| 17 Kiểm tra hóa đơn | `/invoices/view?id={id}` | `GET`, `PATCH`, `DELETE /api/invoices/{id}`, `POST /api/invoices/{id}/approve`, `/return`, `/retry`, `GET /api/invoices/{id}/file`, `/pages/{n}` | `invoices` | Như trên | `test_invoices.py` |
+| 30 Kiểm tra dữ liệu bảng tính | `/sheets`, `/sheets/view?id={id}` | `GET`, `POST /api/sheets`, `GET`, `PATCH`, `DELETE /api/sheets/{id}` | `sheets` | Phòng có ứng dụng `sheets` và mọi `dept_manager`; chỉ người tải lên xem được file của mình | `test_sheets.py` |
+| 31 Báo cáo bảng tính | `/sheets/view?id={id}` | `POST /api/sheets/{id}/report`, `/summary`, `/ask`, `GET /api/sheets/{id}/rows`, `/export` | `sheets` | Như trên | `test_sheets.py` |
+
+`GET /api/invoices` không kèm tháng trả về mọi hóa đơn chưa duyệt; kèm `?month=YYYY-MM` thì trả về hóa đơn của tháng đó.
+
+Khác với thiết kế:
+
+- Hóa đơn không có phần trăm tin cậy cho từng trường, vì con số model tự chấm không đáng tin. Thay vào đó, code kiểm tra giá trị có xuất hiện trên hóa đơn không và tiền hàng cộng thuế có bằng tổng tiền không.
+- Hóa đơn được duyệt ngay trong ứng dụng. Quy trình phê duyệt nhiều bước thuộc giai đoạn 5.
+- Báo cáo bảng tính so với tháng liền trước trong cùng file, không so với ngân sách vì hệ thống chưa có dữ liệu ngân sách.
+- Nhận xét trong báo cáo do code lập. AI chỉ viết đoạn tóm tắt ngắn, câu nào không khớp với kết quả tính thì bị loại.

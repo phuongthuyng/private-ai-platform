@@ -24,16 +24,25 @@ Dự án mô phỏng việc bộ phận IT của một công ty 200 nhân viên 
 - Ước tính model có vừa bộ nhớ máy chủ không
 - Giao diện web cho nhân viên và quản trị, dùng được trên điện thoại: trò chuyện có lịch sử và nguồn trích dẫn, thư viện tài liệu, người dùng, phòng ban, model, nguồn tài liệu, mức sử dụng, nhật ký
 - Lịch sử trò chuyện chỉ người hỏi xem được, tự xóa sau 90 ngày không dùng
+- Trợ lý nhân sự và trợ lý IT, mỗi trợ lý chỉ dùng tài liệu của phòng phụ trách
+- Hỗ trợ IT: gửi yêu cầu, hàng đợi có hạn xử lý theo giờ làm việc, AI gợi ý phân loại và soạn bản nháp
+- Đọc hóa đơn PDF, ảnh chụp: đối chiếu số tiền, người duyệt xác nhận, xuất Excel
+- Báo cáo từ file Excel, CSV: code tính số, AI viết tóm tắt, dòng lỗi được liệt kê kèm lý do
 - API chat streaming (SSE), health check từng thành phần
 - Test tự động chạy trên PostgreSQL thật
 - Backend, worker, model và cơ sở dữ liệu nằm trong mạng không có đường ra internet, có script kiểm tra
 
-Tiếp theo: ứng dụng cho từng phòng ban (giai đoạn 4).
+Tiếp theo: quy trình tự động có người duyệt (giai đoạn 5).
 
 | Trò chuyện | Quản trị |
 |---|---|
 | ![Câu trả lời kèm nguồn và đoạn trích](docs/images/chat.jpg) | ![Trang tổng quan hệ thống](docs/images/overview.jpg) |
 | ![Đoạn được trích trong tài liệu](docs/images/document.jpg) | ![Quyền xem tài liệu giữa các phòng ban](docs/images/departments.jpg) |
+
+| Hóa đơn, bảng tính | Hỗ trợ IT |
+|---|---|
+| ![Kiểm tra hóa đơn cạnh ảnh gốc](docs/images/invoice.jpg) | ![Yêu cầu hỗ trợ với gợi ý và bản nháp của AI](docs/images/ticket.jpg) |
+| ![Báo cáo chi phí theo nhóm](docs/images/report.jpg) | ![Trợ lý IT hướng dẫn từng bước](docs/images/support.jpg) |
 
 ## Cách chạy
 
@@ -92,7 +101,7 @@ Script thử kết nối ra internet từ từng service giữ dữ liệu và b
 ```
 backend/        API FastAPI và worker xử lý tài liệu
 frontend/       giao diện Next.js
-samples/        tài liệu mẫu và bộ câu hỏi chấm điểm
+samples/        tài liệu, hóa đơn, bảng tính mẫu và bộ câu hỏi chấm điểm
 infra/nginx/    cấu hình reverse proxy và web server
 scripts/        script kiểm tra và vận hành
 docs/           kiến trúc, lộ trình, bảng API

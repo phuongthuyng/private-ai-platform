@@ -8,7 +8,7 @@ Mỗi giai đoạn kết thúc bằng một phiên bản chạy được và dem
 | **1. Lõi hệ thống** (xong) | Đăng nhập, phòng ban, vai trò, nhật ký kiểm tra, AI Gateway, hạn mức sử dụng, ước tính bộ nhớ trước khi tải model, cô lập mạng | Backend, Security |
 | **2. Tri thức nội bộ** (xong) | Upload tài liệu, đồng bộ từ thư mục dùng chung, mức bảo mật tài liệu, OCR cơ bản, embedding, tìm kiếm pgvector lọc theo quyền, trích dẫn nguồn, bộ câu hỏi chấm điểm, kiểm thử vượt quyền | AI / LLM |
 | **3. Giao diện** (xong) | Next.js theo thiết kế Figma: đăng nhập, chat có lịch sử, tài liệu, hồ sơ, quản trị | Full-stack |
-| **4. Ứng dụng phòng ban** | Trợ lý nhân sự, IT Helpdesk, trích xuất hóa đơn ra Excel, phân tích bảng tính Excel/CSV | AI, Full-stack |
+| **4. Ứng dụng phòng ban** (xong) | Trợ lý nhân sự, IT Helpdesk, trích xuất hóa đơn ra Excel, phân tích bảng tính Excel/CSV | AI, Full-stack |
 | **5. Tự động hóa** | Tool calling, quy trình nhân viên mới có người duyệt trước khi thực hiện, xử lý khi một bước bị lỗi | AI, Backend |
 | **6. Vận hành** | Prometheus, Grafana, Loki, cảnh báo, AI tóm tắt sự cố (chỉ đọc), CI/CD với GitHub Actions, tách môi trường dev và production | DevOps, System |
 | **7. Production mô phỏng** | Ubuntu Server cài bằng Ansible, HTTPS, Keycloak + LDAP, backup và diễn tập khôi phục, kiểm thử tải | IT Infrastructure |
