@@ -22,12 +22,18 @@ Dự án mô phỏng việc bộ phận IT của một công ty 200 nhân viên 
 - Bộ câu hỏi chấm điểm chất lượng câu trả lời
 - Nhật ký kiểm tra chỉ ghi thêm
 - Ước tính model có vừa bộ nhớ máy chủ không
-- API chat streaming (SSE), health check từng thành phần, trang chat thử
+- Giao diện web cho nhân viên và quản trị, dùng được trên điện thoại: trò chuyện có lịch sử và nguồn trích dẫn, thư viện tài liệu, người dùng, phòng ban, model, nguồn tài liệu, mức sử dụng, nhật ký
+- Lịch sử trò chuyện chỉ người hỏi xem được, tự xóa sau 90 ngày không dùng
+- API chat streaming (SSE), health check từng thành phần
 - Test tự động chạy trên PostgreSQL thật
 - Backend, worker, model và cơ sở dữ liệu nằm trong mạng không có đường ra internet, có script kiểm tra
-- Thiết kế giao diện trên Figma
 
-Tiếp theo: giao diện Next.js cho nhân viên và quản trị (giai đoạn 3). Hiện quản trị qua API.
+Tiếp theo: ứng dụng cho từng phòng ban (giai đoạn 4).
+
+| Trò chuyện | Quản trị |
+|---|---|
+| ![Câu trả lời kèm nguồn và đoạn trích](docs/images/chat.jpg) | ![Trang tổng quan hệ thống](docs/images/overview.jpg) |
+| ![Đoạn được trích trong tài liệu](docs/images/document.jpg) | ![Quyền xem tài liệu giữa các phòng ban](docs/images/departments.jpg) |
 
 ## Cách chạy
 
@@ -47,15 +53,24 @@ Thêm phòng ban, người dùng và tài liệu mẫu trong `samples/documents`
 docker compose exec backend python -m app.cli seed-demo
 ```
 
-- Chat thử: http://localhost:8080
+- Giao diện web: http://localhost:8080
 - Tình trạng hệ thống: http://localhost:8080/health
 
 Ollama không có internet khi vận hành, nên mọi model đều tải qua service `model-pull`. Tải model khác: `docker compose run --rm model-pull <tên model>`.
 
-Chạy lint và test:
+Chạy lint và test của backend:
 
 ```powershell
 docker compose -f docker-compose.test.yml run --rm --build tests
+```
+
+Phát triển và kiểm tra giao diện (Node.js 22), API lấy từ hệ thống đang chạy ở cổng 8080:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+npm run lint; npm run typecheck; npm test; npm run build
 ```
 
 Chấm điểm câu trả lời trên tài liệu mẫu, dùng cơ sở dữ liệu tạm:
@@ -76,8 +91,9 @@ Script thử kết nối ra internet từ từng service giữ dữ liệu và b
 
 ```
 backend/        API FastAPI và worker xử lý tài liệu
+frontend/       giao diện Next.js
 samples/        tài liệu mẫu và bộ câu hỏi chấm điểm
-infra/nginx/    reverse proxy và trang chat thử
+infra/nginx/    cấu hình reverse proxy và web server
 scripts/        script kiểm tra và vận hành
 docs/           kiến trúc, lộ trình, bảng API
 docker-compose.yml

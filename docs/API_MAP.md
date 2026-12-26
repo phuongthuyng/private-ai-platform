@@ -6,8 +6,6 @@ Vai trò: `admin` quản trị toàn hệ thống, `dept_manager` chỉ xem phò
 
 ## Giai đoạn 1: lõi hệ thống
 
-API đã chạy và có test. Giao diện Next.js làm ở giai đoạn 3.
-
 | Màn hình | API | Bảng dữ liệu | Quyền | Test |
 |---|---|---|---|---|
 | 01 Đăng nhập | `POST /api/auth/login`, `POST /api/auth/logout` | `users`, `sessions`, `audit_log` | Mọi người | `test_auth.py` |
@@ -30,3 +28,27 @@ Chưa làm trong giai đoạn 1: xác thực hai bước và quên mật khẩu 
 | 12 Tải lên tài liệu | `POST /api/documents`, `PATCH /api/documents/{id}`, `POST /api/documents/{id}/retry`, `DELETE /api/documents/{id}` | `documents`, `chunks`, `audit_log` | `admin`; `dept_manager` với tài liệu của phòng mình | `test_documents.py`, `test_extract.py` |
 | 23 Phòng ban, quyền đọc tài liệu | `PUT /api/admin/departments/{id}/readable` | `department_access` | `admin` | `test_documents.py` |
 | 34 Nguồn tài liệu | `GET`, `POST /api/admin/sources`, `POST /api/admin/sources/{id}/sync`, `DELETE /api/admin/sources/{id}` | `document_sources`, `documents` | `admin` | `test_documents.py` |
+
+## Giai đoạn 3: giao diện
+
+Các trang gọi API của giai đoạn 1 và 2. Bảng này liệt kê phần API thêm mới hoặc thay đổi.
+
+| Màn hình | Đường dẫn | API thêm hoặc đổi | Quyền | Test |
+|---|---|---|---|---|
+| 01 Đăng nhập | `/login` | `GET /api/me` trả thêm phòng được đọc, model và các giới hạn | Mọi người | `test_auth.py` |
+| 02, 03, 08, 10 Trò chuyện | `/`, `/?c={id}` | `POST /api/chat` nhận `message`, `conversation_id`, `use_documents`; `GET /api/conversations`, `GET`, `PATCH`, `DELETE /api/conversations/{id}` | Chỉ chủ cuộc trò chuyện, `admin` cũng không xem được của người khác | `test_conversations.py`, `chat.test.tsx` |
+| 04, 12 Tài liệu | `/documents`, `/documents/view?id={id}` | `GET /api/documents/{id}/text` | Người được đọc tài liệu | `test_documents.py` |
+| 20 Hồ sơ | `/profile` | | Chính người đó | `test_auth.py` |
+| 05 Tổng quan | `/admin` | `GET /api/admin/overview` | `admin` | `test_permissions.py` |
+| 06, 29 Người dùng | `/admin/users` | | `admin`; `dept_manager` chỉ xem phòng mình | `test_permissions.py`, `lib.test.ts` |
+| 23 Phòng ban | `/admin/departments` | | `admin` | `test_permissions.py` |
+| 24 Model và Gateway | `/admin/models` | | `admin` | `test_gateway.py` |
+| 34 Nguồn tài liệu | `/admin/sources` | | `admin` | `test_documents.py` |
+| 33 Mức sử dụng | `/admin/usage` | | `admin`; `dept_manager` chỉ xem phòng mình | `test_permissions.py`, `lib.test.ts` |
+| 28 Nhật ký kiểm tra | `/admin/audit` | `GET /api/admin/audit` lọc theo nhóm hành động, trả thêm tên người thực hiện | `admin` | `test_permissions.py`, `lib.test.ts` |
+
+Khác với thiết kế:
+
+- Trang tổng quan không liệt kê câu hỏi chưa có câu trả lời, chỉ có tỷ lệ, vì quản trị viên không được đọc câu hỏi của nhân viên. Thay vào đó là danh sách việc cần xử lý.
+- Tải model mới bằng lệnh trên máy chủ, vì máy chủ model không có internet.
+- Đăng nhập SSO, quên mật khẩu, xác thực hai bước, thông báo và các ứng dụng phòng ban chưa hiện trên giao diện vì chưa có chức năng phía sau.

@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Private AI Platform
 
-Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, Backend (chat, hỏi đáp tài liệu, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
+Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, giao diện web, Backend (chat, hỏi đáp tài liệu, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
 
 ## 1. Bài toán
 
@@ -25,15 +25,16 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
                   Mạng nội bộ công ty (LAN / VPN)
                                │
  mạng edge             ┌───────▼────────┐
-                       │     Nginx      │  TLS, rate limit, cổng duy nhất
-                       └───┬────────┬───┘
- ──────────────────────────┼────────┼───────────────────────────────
- mạng internal         /   │        │  /api
- (không có       ┌─────────▼───┐ ┌──▼───────────────────┐
-  internet)      │  Frontend   │ │  Backend (FastAPI)   │
-                 │  (Next.js)  │ │  auth, RBAC, RAG,    │
-                 └─────────────┘ │  quy trình, audit    │
-                                 └──┬───────────────┬───┘
+                       │     Nginx      │  TLS, rate limit, cổng duy nhất,
+                       │                │  phục vụ giao diện Next.js đã build
+                       └───────┬────────┘
+ ──────────────────────────────┼────────────────────────────────────
+ mạng internal                 │  /api
+ (không có              ┌──────▼──────────────────────┐
+  internet)             │      Backend (FastAPI)      │
+                        │      auth, RBAC, RAG,       │
+                        │      quy trình, audit       │
+                        └───────────┬───────────────┬─┘
                                     │               │
                           ┌─────────▼────────┐  ┌───▼────────┐
                           │   AI Gateway     │  │ PostgreSQL │
@@ -59,7 +60,7 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 | Model embedding | bge-m3 | Đa ngôn ngữ, có hỗ trợ tiếng Việt. |
 | Backend | **FastAPI (Python)** | Thư viện AI và xử lý tài liệu phong phú, async, tự sinh OpenAPI. |
 | Cơ sở dữ liệu | **PostgreSQL + pgvector** | Một nơi cho người dùng, quyền, nhật ký và vector. Lọc quyền bằng SQL ngay trong truy vấn vector. |
-| Frontend | **Next.js** | Một codebase cho trang nhân viên và trang quản trị. |
+| Frontend | **Next.js**, xuất ra file tĩnh | Một codebase cho trang nhân viên và trang quản trị. Mọi trang đều cần đăng nhập và lấy dữ liệu qua API nên không cần render ở server. File tĩnh do Nginx phục vụ, bớt được một tiến trình Node.js. |
 | Reverse proxy | **Nginx** | TLS, rate limit, một cổng duy nhất. |
 | Giám sát | **Prometheus, Grafana, Loki** | Số liệu và log xem trên cùng một nơi. |
 | Đăng nhập | Tài khoản nội bộ, sau đó **Keycloak + LDAP** | Doanh nghiệp thường đã có Active Directory nên cần SSO. |
@@ -72,7 +73,7 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 4. Khi có câu hỏi, Backend chỉ tìm trong các đoạn người hỏi được đọc. Quyền nằm ngay trong câu truy vấn, vì model không giữ được bí mật đã nằm trong prompt.
 5. Nếu không có đoạn nào đủ giống câu hỏi (`RAG_MIN_SCORE`), hệ thống trả lời không tìm thấy mà không gọi model.
 6. Backend đối chiếu câu trả lời với các đoạn trích để chọn nguồn hiển thị, và cảnh báo nếu có con số không nằm trong đoạn nào. Việc này làm bằng code vì model nhỏ hay ghi nhầm nguồn.
-7. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào, và số đoạn bị chặn vì không có quyền. Người hỏi chỉ thấy "không tìm thấy", nên không biết tài liệu đó có tồn tại hay không. Không lưu nội dung câu hỏi.
+7. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào, và số đoạn bị chặn vì không có quyền. Người hỏi chỉ thấy "không tìm thấy", nên không biết tài liệu đó có tồn tại hay không. Nhật ký không chứa nội dung câu hỏi; nội dung chỉ nằm trong lịch sử trò chuyện của người hỏi (mục 7).
 
 **Quyền đọc.** Một người đọc được tài liệu của phòng mình, tài liệu dùng cho toàn công ty, và tài liệu của phòng khác nếu admin đã mở quyền cho phòng của họ. Quyền được đọc lại ở mỗi câu hỏi nên thay đổi có hiệu lực ngay. Admin quản lý được mọi tài liệu nhưng không hỏi hay tải được nội dung ngoài quyền của phòng mình. Giới hạn: người có quyền vào máy chủ vẫn đọc được file gốc trên ổ đĩa.
 
@@ -112,6 +113,15 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 - Sai mật khẩu 5 lần trong 15 phút thì chặn theo cặp email và địa chỉ IP. Nginx giới hạn thêm số lần đăng nhập.
 - Vai trò `admin`, `dept_manager`, `user`. Không thể khóa hoặc hạ quyền admin cuối cùng.
 - Nhân viên nghỉ việc: khóa tài khoản, mọi phiên bị xóa ngay. Không xóa tài khoản để nhật ký vẫn truy được người thực hiện.
+
+**Giao diện web (đã có).**
+
+- Menu ẩn theo vai trò chỉ để dễ dùng. Quyền được kiểm tra ở API trong mọi yêu cầu.
+- Câu trả lời của model không được hiện liên kết, hình ảnh hay HTML. Tài liệu chứa lệnh đánh lừa có thể dùng chúng để gửi dữ liệu ra ngoài.
+- Content-Security-Policy chỉ cho trang kết nối tới chính máy chủ này. Giới hạn: vẫn phải cho phép script nội tuyến vì Next.js dùng khi khởi động trang.
+- File CSV xuất ra được chặn công thức, để tên tài liệu hay tên người không chạy thành lệnh trong Excel.
+
+**Lịch sử trò chuyện (đã có).** Chỉ người hỏi xem được, quản trị viên cũng nhận 404. Đoạn trích không lưu kèm câu trả lời mà đọc lại theo quyền hiện tại, nên người mất quyền không mở lại được đoạn trích cũ; phần chữ model đã trả lời thì vẫn còn. Cuộc trò chuyện tự xóa sau 90 ngày không có tin nhắn mới (`CONVERSATION_DAYS`). Giới hạn: người có mật khẩu cơ sở dữ liệu vẫn đọc được.
 
 **Nhật ký kiểm tra (đã có).** Trigger trong cơ sở dữ liệu từ chối sửa, xóa và truncate. Giới hạn: ứng dụng đang dùng tài khoản sở hữu bảng, nên người có mật khẩu cơ sở dữ liệu vẫn gỡ được trigger. Giai đoạn 7 tách tài khoản chạy ứng dụng khỏi tài khoản sở hữu bảng.
 
