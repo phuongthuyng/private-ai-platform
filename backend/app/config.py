@@ -8,5 +8,20 @@ class Settings(BaseSettings):
     embed_model: str = "bge-m3"
     system_prompt: str = "Bạn là trợ lý AI nội bộ của công ty."
 
+    # Quota periods start at midnight in this timezone.
+    timezone: str = "Asia/Ho_Chi_Minh"
+
+    cookie_secure: bool = True
+    session_idle_minutes: int = 60
+    session_max_hours: int = 12
+    login_max_failures: int = 5
+    login_window_minutes: int = 15
+
+    ollama_num_parallel: int = 1
+    gateway_queue_timeout: float = 60
+    model_context: int = 4096
+    max_output_tokens: int = 1024
+    gpu_vram_gb: float = 0
+
 
 settings = Settings()

@@ -5,77 +5,145 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Private AI – trang thử</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #14201a; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   h1 { font-size: 1.3rem; }
-  #status { font-size: .85rem; color: #57606a; margin-bottom: 1rem; }
-  #log { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; min-height: 300px; white-space: pre-wrap; }
+  [hidden] { display: none !important; }
+  #log { border: 1px solid #dde2da; border-radius: 12px; padding: 1rem; min-height: 300px; white-space: pre-wrap; }
   .user { font-weight: 600; margin-top: .8rem; }
   .assistant { margin-top: .3rem; }
-  .meta { font-size: .75rem; color: #57606a; }
+  .meta { font-size: .8rem; color: #55615a; }
+  .error { color: #b42318; }
   form { display: flex; gap: .5rem; margin-top: 1rem; }
-  input { flex: 1; padding: .6rem; border: 1px solid #d0d7de; border-radius: 6px; font-size: 1rem; }
-  button { padding: .6rem 1rem; border: 0; border-radius: 6px; background: #1f6feb; color: #fff; font-size: 1rem; cursor: pointer; }
+  form.stack { flex-direction: column; max-width: 340px; }
+  label { display: grid; gap: .25rem; font-size: .9rem; }
+  input { flex: 1; padding: .6rem; border: 1px solid #b9c2b8; border-radius: 8px; font-size: 1rem; }
+  button { padding: .6rem 1rem; border: 0; border-radius: 8px; background: #217a37; color: #fff; font-size: 1rem; cursor: pointer; }
+  button.plain { background: none; color: #217a37; }
   button:disabled { opacity: .5; cursor: default; }
 </style>
 </head>
 <body>
-<h1>Private AI – trang thử (giai đoạn 0)</h1>
-<div id="status">Đang kiểm tra hệ thống…</div>
-<div id="log"></div>
-<form id="f">
-  <input id="q" placeholder="Hỏi gì đó…" autocomplete="off" required>
-  <button id="send">Gửi</button>
-</form>
-<script>
-const log = document.getElementById('log');
-const history = [];
+<header>
+  <h1>Private AI – trang thử</h1>
+  <div id="account" hidden><span id="who" class="meta"></span> <button id="logout" class="plain">Đăng xuất</button></div>
+</header>
 
-fetch('/health').then(r => r.json()).then(h => {
-  document.getElementById('status').textContent =
-    'Trạng thái: ' + h.status + ' · ' + Object.entries(h.checks).map(([k, v]) => k + '=' + v).join(', ');
-}).catch(() => { document.getElementById('status').textContent = 'Không kết nối được backend'; });
+<form id="login" class="stack" hidden>
+  <label>Email <input name="email" type="email" autocomplete="username" required></label>
+  <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Đăng nhập</button>
+</form>
+
+<form id="change" class="stack" hidden>
+  <p>Đây là mật khẩu tạm. Đặt mật khẩu mới để tiếp tục.</p>
+  <label>Mật khẩu tạm <input name="current_password" type="password" autocomplete="current-password" required></label>
+  <label>Mật khẩu mới (từ 12 ký tự) <input name="new_password" type="password" minlength="12" autocomplete="new-password" required></label>
+  <button>Đổi mật khẩu</button>
+</form>
+
+<main id="chat" hidden>
+  <div id="log"></div>
+  <form id="ask">
+    <input id="q" aria-label="Câu hỏi" placeholder="Nhập câu hỏi" autocomplete="off" required>
+    <button id="send">Gửi</button>
+  </form>
+</main>
+<p id="message" class="error" role="alert"></p>
+
+<script>
+const $ = id => document.getElementById(id);
+const MESSAGES = {
+  invalid_credentials: 'Email hoặc mật khẩu không đúng.',
+  too_many_attempts: 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.',
+  wrong_password: 'Mật khẩu hiện tại không đúng.',
+  password_unchanged: 'Mật khẩu mới phải khác mật khẩu cũ.',
+  daily_limit_reached: 'Bạn đã dùng hết số câu hỏi hôm nay.',
+  department_quota_reached: 'Phòng ban đã dùng hết hạn mức tháng này.',
+  model_busy: 'Hệ thống đang bận. Thử lại sau ít phút.',
+  model_unavailable: 'Chưa kết nối được model. Báo bộ phận IT nếu lỗi lặp lại.',
+};
+let history = [];
+
+const post = (url, body) => fetch(url, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
+});
+
+async function errorText(res) {
+  const { detail } = await res.json().catch(() => ({}));
+  let text = MESSAGES[detail?.code] ?? `Có lỗi xảy ra (mã ${res.status}).`;
+  if (detail?.resets_at) text += ' Dùng lại được từ ' + new Date(detail.resets_at).toLocaleString('vi-VN') + '.';
+  return text;
+}
+
+async function refresh() {
+  const res = await fetch('/api/me');
+  const me = res.ok ? await res.json() : null;
+  $('login').hidden = !!me;
+  $('account').hidden = !me;
+  $('change').hidden = !me?.must_change_password;
+  $('chat').hidden = !me || me.must_change_password;
+  $('who').textContent = me ? `${me.full_name} · ${me.department}` : '';
+  if (!me) { history = []; $('log').textContent = ''; }
+}
+
+function onSubmit(id, url) {
+  $(id).addEventListener('submit', async e => {
+    e.preventDefault();
+    $('message').textContent = '';
+    const res = await post(url, Object.fromEntries(new FormData(e.target)));
+    if (!res.ok) { $('message').textContent = await errorText(res); return; }
+    e.target.reset();
+    refresh();
+  });
+}
+onSubmit('login', '/api/auth/login');
+onSubmit('change', '/api/me/password');
+$('logout').addEventListener('click', async () => { await post('/api/auth/logout'); refresh(); });
 
 function add(cls, text) {
   const d = document.createElement('div');
-  d.className = cls; d.textContent = text; log.appendChild(d); return d;
+  d.className = cls; d.textContent = text; $('log').appendChild(d); return d;
 }
 
-document.getElementById('f').addEventListener('submit', async (e) => {
+$('ask').addEventListener('submit', async e => {
   e.preventDefault();
-  const q = document.getElementById('q'), btn = document.getElementById('send');
-  const text = q.value.trim(); if (!text) return;
-  q.value = ''; btn.disabled = true;
-  add('user', 'Bạn: ' + text);
-  history.push({ role: 'user', content: text });
-  const out = add('assistant', '');
-  let answer = '';
+  const text = $('q').value.trim();
+  if (!text) return;
+  $('q').value = ''; $('send').disabled = true;
+  add('user', text);
+  const out = add('assistant', 'Đang trả lời…');
+  const fail = message => { out.textContent = message; out.classList.add('error'); };
+  let answer = '', done = false;
   try {
-    const res = await fetch('/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: history }),
-    });
+    const res = await post('/api/chat', { messages: [...history, { role: 'user', content: text }] });
+    if (res.status === 401) { await refresh(); $('message').textContent = 'Phiên đăng nhập đã hết hạn.'; return; }
+    if (!res.ok) { fail(await errorText(res)); return; }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = '';
     while (true) {
-      const { value, done } = await reader.read(); if (done) break;
+      const { value, done: end } = await reader.read();
+      if (end) break;
       buf += dec.decode(value, { stream: true });
       const parts = buf.split('\n\n'); buf = parts.pop();
       for (const p of parts) {
-        if (!p.startsWith('data: ')) continue;
         const ev = JSON.parse(p.slice(6));
+        if (ev.status === 'queued') out.textContent = 'Đang chờ đến lượt…';
         if (ev.token) { answer += ev.token; out.textContent = answer; }
-        if (ev.error) { out.textContent = 'Lỗi: ' + ev.error; }
-        if (ev.done && ev.eval_count && ev.eval_duration_ns) {
-          const tps = ev.eval_count / (ev.eval_duration_ns / 1e9);
-          add('meta', ev.eval_count + ' token · ' + tps.toFixed(1) + ' token/giây');
+        if (ev.error) fail(MESSAGES[ev.error]);
+        if (ev.done) {
+          done = true;
+          if (ev.generation_ms) add('meta', `${ev.completion_tokens} token · ${(ev.completion_tokens / ev.generation_ms * 1000).toFixed(1)} token/giây`);
         }
       }
     }
-    if (answer) history.push({ role: 'assistant', content: answer });
-  } catch (err) {
-    out.textContent = 'Lỗi: ' + err;
-  } finally { btn.disabled = false; q.focus(); }
+    if (done) history.push({ role: 'user', content: text }, { role: 'assistant', content: answer });
+  } catch {
+    fail('Mất kết nối. Thử gửi lại câu hỏi.');
+  } finally { $('send').disabled = false; $('q').focus(); }
 });
+
+refresh();
 </script>
 </body>
 </html>
