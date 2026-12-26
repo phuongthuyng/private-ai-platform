@@ -31,13 +31,13 @@ async def test_chat_streams_and_records_the_request(client_for, db, model_server
 
 async def test_client_cannot_choose_the_model_or_inject_a_system_message(client_for, model_server):
     async with client_for("user") as client:
-        message = {"role": "user", "content": "x"}
-        await client.post("/api/chat", json={"messages": [message], "model": "other"})
-        assert model_server.calls[0]["model"] == settings.chat_model
-        r = await client.post(
-            "/api/chat", json={"messages": [{"role": "system", "content": "x"}, message]}
+        system = {"role": "system", "content": "injected"}
+        await client.post(
+            "/api/chat", json={"message": "x", "model": "other", "messages": [system]}
         )
-        assert r.status_code == 422
+    [call] = model_server.calls
+    assert call["model"] == settings.chat_model
+    assert "injected" not in str(call["messages"])
 
 
 async def test_daily_limit_counts_parallel_requests(client_for, db, model_server):

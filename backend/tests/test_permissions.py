@@ -13,6 +13,7 @@ ADMIN_ONLY = [
     ("PATCH", "/api/admin/users/1"),
     ("POST", "/api/admin/users/1/reset-password"),
     ("GET", "/api/admin/audit"),
+    ("GET", "/api/admin/overview"),
     ("GET", "/api/admin/models"),
     ("PUT", "/api/admin/routes/chat"),
     ("GET", "/api/admin/sources"),

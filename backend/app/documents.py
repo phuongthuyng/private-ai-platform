@@ -24,6 +24,7 @@ class Hit:
     location: str
     content: str
     score: float
+    chunk_id: int
 
 
 def to_vector(values: list[float]) -> str:
@@ -38,7 +39,7 @@ async def search(
         f"""
         SELECT * FROM (
             SELECT d.id AS document_id, d.name, d.version, c.location, c.content,
-                   1 - (c.embedding <=> $2::text::vector) AS score
+                   1 - (c.embedding <=> $2::text::vector) AS score, c.id AS chunk_id
             FROM chunks c JOIN documents d ON d.id = c.document_id
             WHERE {READABLE}
         ) hits WHERE score >= $4 ORDER BY score DESC LIMIT $3

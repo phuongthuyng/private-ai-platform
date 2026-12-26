@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from .. import audit
 from ..config import settings
-from ..deps import SESSION_COOKIE, ClientIp, CurrentUser, Db, SessionUser, User, api_error
+from ..deps import SESSION_COOKIE, ClientIp, CurrentUser, Db, SessionUser, api_error
 from ..security import hash_password, new_token, verify_password
 
 router = APIRouter(prefix="/api")
@@ -19,16 +19,6 @@ class LoginRequest(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str = Field(max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
-
-
-def _profile(user: User) -> dict:
-    return {
-        "email": user.email,
-        "full_name": user.full_name,
-        "role": user.role,
-        "department": user.department,
-        "must_change_password": user.must_change_password,
-    }
 
 
 @router.post("/auth/login", status_code=204)
@@ -95,8 +85,26 @@ async def logout(user: SessionUser, response: Response, db: Db, ip: ClientIp) ->
 
 
 @router.get("/me")
-async def me(user: SessionUser) -> dict:
-    return _profile(user)
+async def me(user: SessionUser, request: Request, db: Db) -> dict:
+    readable = await db.fetch(
+        "SELECT d.name FROM department_access a JOIN departments d ON d.id = a.owner_id"
+        " WHERE a.reader_id = $1 ORDER BY d.name",
+        user.department_id,
+    )
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role,
+        "department": user.department,
+        "department_id": user.department_id,
+        "readable_departments": [r["name"] for r in readable],
+        "must_change_password": user.must_change_password,
+        "document_model": await request.app.state.gateway.model_for("documents"),
+        "chat_model": await request.app.state.gateway.model_for("chat"),
+        "max_upload_mb": settings.max_upload_mb,
+        "conversation_days": settings.conversation_days,
+    }
 
 
 @router.post("/me/password", status_code=204)

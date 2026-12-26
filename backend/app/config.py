@@ -31,5 +31,7 @@ class Settings(BaseSettings):
     rag_top_k: int = 5
     rag_min_score: float = 0.5
 
+    conversation_days: int = 90
+
 
 settings = Settings()

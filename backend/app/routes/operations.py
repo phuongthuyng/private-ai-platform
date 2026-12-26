@@ -49,6 +49,30 @@ async def usage(user: Manager, db: Db) -> dict:
     return {"departments": [dict(r) for r in departments], "purposes": [dict(r) for r in purposes]}
 
 
+@router.get("/overview")
+async def overview(_: Admin, db: Db) -> list[dict]:
+    """The last seven days, today last."""
+    rows = await db.fetch(
+        """
+        WITH days AS (
+            SELECT generate_series(today - 6, today, interval '1 day')::date AS day
+            FROM (SELECT (now() AT TIME ZONE $1)::date AS today) t
+        )
+        SELECT day, count(r.id) AS questions, count(DISTINCT r.user_id) AS active_users,
+               count(r.id) FILTER (WHERE r.purpose = 'documents') AS about_documents,
+               count(r.id) FILTER (WHERE r.found = false) AS not_found,
+               avg(r.duration_ms) FILTER (WHERE r.status = 'ok' AND r.duration_ms > 0)::float
+                   AS average_ms
+        FROM days LEFT JOIN llm_requests r ON r.at >= day::timestamp AT TIME ZONE $1
+            AND r.at < (day + 1)::timestamp AT TIME ZONE $1
+            AND r.purpose <> 'indexing' AND r.status <> 'rejected'
+        GROUP BY day ORDER BY day
+        """,
+        settings.timezone,
+    )
+    return [dict(r) for r in rows]
+
+
 @router.get("/audit")
 async def audit_log(
     _: Admin,
@@ -58,11 +82,13 @@ async def audit_log(
     before: int | None = None,
     limit: int = Query(50, ge=1, le=200),
 ) -> list[dict]:
-    """Newest first. Pass the last id as `before` to read the next page."""
+    """Newest first. `action` is a prefix. Pass the last id as `before` for the next page."""
     rows = await db.fetch(
-        "SELECT * FROM audit_log WHERE ($1::text IS NULL OR action = $1)"
-        " AND ($2::text IS NULL OR outcome = $2) AND ($3::bigint IS NULL OR id < $3)"
-        " ORDER BY id DESC LIMIT $4",
+        "SELECT a.*, u.full_name AS actor_name"
+        " FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id"
+        " WHERE ($1::text IS NULL OR starts_with(a.action, $1))"
+        " AND ($2::text IS NULL OR a.outcome = $2) AND ($3::bigint IS NULL OR a.id < $3)"
+        " ORDER BY a.id DESC LIMIT $4",
         action, outcome, before, limit,
     )
     return [dict(r) for r in rows]

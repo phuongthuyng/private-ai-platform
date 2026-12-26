@@ -92,7 +92,8 @@ def check_sources(answer: str, question: str, hits: list[Hit]) -> tuple[list[int
 def sources_event(hits: list[Hit]) -> dict:
     return {"sources": [
         {"index": i, "document_id": h.document_id, "name": h.name, "version": h.version,
-         "location": h.location, "excerpt": h.content, "score": round(h.score, 3)}
+         "location": h.location, "excerpt": h.content, "score": round(h.score, 3),
+         "chunk_id": h.chunk_id}
         for i, h in enumerate(hits, 1)
     ]}
 

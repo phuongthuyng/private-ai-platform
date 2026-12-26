@@ -21,10 +21,11 @@ Confidentiality = Literal["public", "internal", "confidential", "secret"]
 LISTING = f"""
     SELECT d.id, d.name, d.department_id, p.name AS department, d.company_wide,
            d.confidentiality, d.source_id, s.path AS source, d.version, d.size, d.status,
-           d.error, d.updated_at, {READABLE} AS readable,
+           d.error, d.updated_at, u.full_name AS uploaded_by, {READABLE} AS readable,
            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunks
     FROM documents d JOIN departments p ON p.id = d.department_id
     LEFT JOIN document_sources s ON s.id = d.source_id
+    LEFT JOIN users u ON u.id = d.uploaded_by
     WHERE ({READABLE} OR $2)
 """
 
@@ -150,22 +151,39 @@ async def get_document(document_id: int, user: CurrentUser, db: Db) -> dict:
     return dict(await _get(db, user, document_id))
 
 
+@router.get("/documents/{document_id}/text")
+async def read_text(document_id: int, user: CurrentUser, db: Db, ip: ClientIp) -> list[dict]:
+    """The text as it was indexed, which is what the assistant answers from."""
+    document = await _get(db, user, document_id)
+    await _check_readable(db, user, document, "document.read", ip)
+    rows = await db.fetch(
+        "SELECT id, location, content FROM chunks WHERE document_id = $1 ORDER BY ordinal",
+        document_id,
+    )
+    return [dict(r) for r in rows]
+
+
+async def _check_readable(
+    db: Any, user: User, document: asyncpg.Record, action: str, ip: str | None
+) -> None:
+    """Admins list every document, but only open the ones their department can read."""
+    allowed = document["readable"]
+    await audit.record(
+        db, action, actor=user, target=document["name"], ip=ip,
+        outcome="ok" if allowed else "denied", document_id=document["id"],
+    )
+    if not allowed:
+        raise api_error(403, "forbidden")
+
+
 @router.get("/documents/{document_id}/file")
 async def download(document_id: int, user: CurrentUser, db: Db, ip: ClientIp) -> FileResponse:
     document = await _get(db, user, document_id)
-    if not document["readable"]:
-        await audit.record(
-            db, "document.download", actor=user, target=document["name"], outcome="denied", ip=ip
-        )
-        raise api_error(403, "forbidden")
+    await _check_readable(db, user, document, "document.download", ip)
     sha256 = await db.fetchval("SELECT sha256 FROM documents WHERE id = $1", document_id)
     path = storage.file_path(document_id, sha256, document["name"])
     if not path.is_file():
         raise api_error(404, "not_found")
-    await audit.record(
-        db, "document.download", actor=user, target=document["name"], ip=ip,
-        document_id=document_id,
-    )
     # Sent as an attachment, so an uploaded file never runs as a page of this site.
     return FileResponse(
         path, filename=document["name"], media_type="application/octet-stream",

@@ -33,13 +33,13 @@ async def upload(client, text=TEXT, name="luong.txt", **form):
 
 
 async def ask(client, *questions):
-    messages = []
+    """Asks one after the other in the same conversation; returns the last answer."""
+    conversation_id = None
     for q in questions:
-        messages += [{"role": "user", "content": q}, {"role": "assistant", "content": "…"}]
-    r = await client.post(
-        "/api/chat", json={"messages": messages[:-1], "use_documents": True}
-    )
-    assert r.status_code == 200, r.text
+        r = await client.post("/api/chat", json={
+            "message": q, "use_documents": True, "conversation_id": conversation_id})
+        assert r.status_code == 200, r.text
+        conversation_id = int(r.headers["x-conversation-id"])
     return events(r)
 
 
@@ -75,7 +75,7 @@ async def test_answer_comes_with_its_source(client_for, document, model_server):
 
 
 def test_sources_are_the_passages_that_contain_the_answer():
-    hits = [Hit(i, "a.txt", 1, "Điều", text, 0.7) for i, text in enumerate([
+    hits = [Hit(i, "a.txt", 1, "Điều", text, 0.7, i) for i, text in enumerate([
         "Lương trả vào ngày 5 hằng tháng", "Tăng lương tối đa 15% mỗi năm", "Bãi xe ở tầng hầm",
     ])]
     assert check_sources("Lương được trả vào ngày 5", "Khi nào trả lương?", hits) == ([1], [])
@@ -199,7 +199,7 @@ async def test_failed_search_is_reported_and_recorded(client_for, document, mode
     model_server.fail = True
     async with client_for("user") as user:
         r = await user.post("/api/chat", json={
-            "messages": [{"role": "user", "content": QUESTION}], "use_documents": True})
+            "message": QUESTION, "use_documents": True})
     assert (r.status_code, r.json()["detail"]["code"]) == (503, "model_unavailable")
     assert await db.fetchval("SELECT status FROM llm_requests ORDER BY id DESC LIMIT 1") == "error"
 

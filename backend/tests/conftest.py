@@ -150,7 +150,7 @@ async def login(client: httpx.AsyncClient, name: str, password: str = PASSWORD) 
 
 
 async def ask(client: httpx.AsyncClient, text: str = "Chào") -> httpx.Response:
-    return await client.post("/api/chat", json={"messages": [{"role": "user", "content": text}]})
+    return await client.post("/api/chat", json={"message": text})
 
 
 def events(response: httpx.Response) -> list[dict]:

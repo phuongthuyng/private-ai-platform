@@ -115,6 +115,13 @@ async def recover(db: Any) -> None:
     )
 
 
+async def delete_old_conversations(db: Any) -> None:
+    await db.execute(
+        "DELETE FROM conversations WHERE updated_at < now() - make_interval(days => $1)",
+        settings.conversation_days,
+    )
+
+
 async def sync_due(db: Any) -> None:
     due = await db.fetch(
         "SELECT * FROM document_sources WHERE sync_requested OR last_sync_at < $1 ORDER BY id",
@@ -138,6 +145,7 @@ async def main() -> None:
         log.info("ready")
         while True:
             await sync_due(db)
+            await delete_old_conversations(db)
             if not await index_next(db, gateway):
                 await asyncio.sleep(2)
 
