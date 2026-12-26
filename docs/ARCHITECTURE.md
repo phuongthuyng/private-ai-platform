@@ -1,77 +1,109 @@
 # Kiến trúc hệ thống – Private AI Platform
 
+Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, Backend (chat streaming), Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
+
 ## 1. Bài toán
 
-Một công ty 50–300 nhân viên muốn dùng AI (chat, hỏi đáp tài liệu, tóm tắt, soạn thảo) nhưng:
+Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 25, Kinh doanh 80, Quản lý 45. Công ty muốn dùng AI để hỏi đáp tài liệu, soạn thảo và xử lý việc lặp lại, với các ràng buộc:
 
-- **Dữ liệu không được rời khỏi hạ tầng công ty** (hợp đồng, HR, tài chính, mã nguồn).
-- Mỗi phòng ban chỉ được thấy tài liệu của mình.
-- IT phải quản trị được: ai dùng, dùng bao nhiêu, hệ thống có khỏe không, backup và khôi phục ra sao.
-- Ngân sách phần cứng có hạn, chạy được từ một máy chủ đơn lẻ, mở rộng dần sau.
+- Hợp đồng, hồ sơ nhân sự và số liệu tài chính không được gửi ra dịch vụ bên ngoài.
+- Mỗi phòng ban chỉ thấy tài liệu của mình và tài liệu chung.
+- IT quản trị được: ai dùng, dùng bao nhiêu, hệ thống có khỏe không, backup và khôi phục ra sao.
+- Bắt đầu từ một máy chủ, mở rộng dần sau.
+
+| Phòng ban | Nhu cầu chính | Ứng dụng |
+|---|---|---|
+| Nhân sự | Trả lời câu hỏi lặp lại về nghỉ phép, lương thưởng | Trợ lý nhân sự |
+| IT | Giảm yêu cầu hỗ trợ đơn giản | IT Helpdesk |
+| Kế toán | Nhập liệu từ hóa đơn | Trích xuất hóa đơn ra Excel, có bước kiểm tra |
+| Kinh doanh | Tìm chính sách, mẫu hợp đồng | Hỏi đáp tài liệu |
+| Quản lý | Duyệt việc, theo dõi sử dụng | Phê duyệt, trang tổng quan |
 
 ## 2. Sơ đồ tổng thể
 
 ```
-                    Mạng nội bộ công ty (LAN / VPN)
-                                │
-                        ┌───────▼────────┐
-                        │  Nginx (HTTPS) │  reverse proxy, rate limit, TLS
-                        └───┬────────┬───┘
-                 /          │        │  /api
-          ┌─────────────────▼┐   ┌───▼──────────────────┐
-          │ Frontend (Next.js)│   │  Backend API (FastAPI)│
-          │ chat, tài liệu,   │   │  auth, RBAC, RAG,     │
-          │ trang admin       │   │  audit log, metrics   │
-          └───────────────────┘   └───┬──────┬───────┬────┘
-                                      │      │       │
-                     ┌────────────────▼┐ ┌───▼────┐ ┌▼──────────────┐
-                     │ Ollama (LLM +   │ │Postgres│ │ Worker (ingest│
-                     │ embedding model)│ │+pgvector│ │ tài liệu, OCR)│
-                     └─────────────────┘ └────────┘ └───────────────┘
+                  Mạng nội bộ công ty (LAN / VPN)
+                               │
+ mạng edge             ┌───────▼────────┐
+                       │     Nginx      │  TLS, rate limit, cổng duy nhất
+                       └───┬────────┬───┘
+ ──────────────────────────┼────────┼───────────────────────────────
+ mạng internal         /   │        │  /api
+ (không có       ┌─────────▼───┐ ┌──▼───────────────────┐
+  internet)      │  Frontend   │ │  Backend (FastAPI)   │
+                 │  (Next.js)  │ │  auth, RBAC, RAG,    │
+                 └─────────────┘ │  quy trình, audit    │
+                                 └──┬───────────────┬───┘
+                                    │               │
+                          ┌─────────▼────────┐  ┌───▼────────┐
+                          │   AI Gateway     │  │ PostgreSQL │
+                          │ chọn model, quota│  │ + pgvector │
+                          │ nhật ký          │  └───▲────────┘
+                          └─────────┬────────┘      │
+                          ┌─────────▼────────┐  ┌───┴────────┐
+                          │     Ollama       │◄─┤   Worker   │
+                          │ LLM + embedding  │  │ tách chữ,  │
+                          └──────────────────┘  │ OCR, chunk │
+                                                └────────────┘
 
-          Giám sát: Prometheus ← /metrics (backend, node, postgres) → Grafana
-          Vận hành: backup định kỳ Postgres + tài liệu, log tập trung
+ Giám sát: Prometheus (số liệu) + Loki (log) → Grafana → cảnh báo
 ```
-
-Chỉ **Nginx** mở cổng ra ngoài. Ollama, Postgres, Backend nằm trong mạng Docker nội bộ, không ai gọi thẳng vào được.
 
 ## 3. Các thành phần và lý do chọn
 
 | Thành phần | Lựa chọn | Lý do |
 |---|---|---|
-| Chạy LLM | **Ollama** | Cài nhanh, chạy được cả CPU lẫn GPU, API đơn giản. Khi có GPU NVIDIA và nhiều người dùng đồng thời thì chuyển sang vLLM (API tương thích OpenAI). |
-| Model chat | Qwen 2.5 (3B cho máy yếu, 7B/14B cho server) | Tiếng Việt tốt, giấy phép cho dùng thương mại. |
-| Model embedding | bge-m3 | Đa ngôn ngữ, tốt với tiếng Việt. |
-| Backend | **FastAPI (Python)** | Hệ sinh thái AI/RAG mạnh nhất là Python; async, tự sinh OpenAPI docs. |
-| Cơ sở dữ liệu | **PostgreSQL + pgvector** | Một DB cho cả người dùng, phân quyền, audit log và vector. Lọc tài liệu theo quyền bằng SQL ngay trong câu truy vấn vector nên không rò rỉ tài liệu giữa phòng ban. Ít container hơn so với thêm Qdrant. |
-| Frontend | **Next.js** | Một codebase cho trang chat và trang admin. |
+| Chạy LLM | **Ollama** | Chạy được cả CPU lẫn GPU, API đơn giản. Khi có GPU và nhiều người dùng đồng thời thì chuyển sang vLLM. |
+| AI Gateway | Module trong Backend | Ứng dụng gọi theo mục đích sử dụng, không gọi thẳng tên model. Đổi model hoặc đổi Ollama sang vLLM không phải sửa ứng dụng. Quota và nhật ký tập trung một chỗ. |
+| Model chat | Xem mục 7 | Tiếng Việt tốt, có nhiều cỡ cho nhiều cấu hình máy. |
+| Model embedding | bge-m3 | Đa ngôn ngữ, có hỗ trợ tiếng Việt. |
+| Backend | **FastAPI (Python)** | Thư viện AI và xử lý tài liệu phong phú, async, tự sinh OpenAPI. |
+| Cơ sở dữ liệu | **PostgreSQL + pgvector** | Một nơi cho người dùng, quyền, nhật ký và vector. Lọc quyền bằng SQL ngay trong truy vấn vector. |
+| Frontend | **Next.js** | Một codebase cho trang nhân viên và trang quản trị. |
 | Reverse proxy | **Nginx** | TLS, rate limit, một cổng duy nhất. |
-| Giám sát | **Prometheus + Grafana** | Chuẩn ngành, có sẵn dashboard. |
-| Đăng nhập | Tài khoản nội bộ (JWT) ở giai đoạn đầu, sau đó **Keycloak / LDAP / Active Directory** | Doanh nghiệp thật thường đã có AD, nên SSO là yêu cầu bắt buộc. |
+| Giám sát | **Prometheus, Grafana, Loki** | Số liệu và log xem trên cùng một nơi. |
+| Đăng nhập | Tài khoản nội bộ, sau đó **Keycloak + LDAP** | Doanh nghiệp thường đã có Active Directory nên cần SSO. |
 
 ## 4. Luồng hỏi đáp tài liệu (RAG)
 
-1. Admin hoặc trưởng phòng upload tài liệu (PDF, DOCX, XLSX) và gắn phòng ban, mức bảo mật.
-2. Worker trích văn bản, chia thành đoạn ~500 token, tạo embedding, lưu vào `document_chunks` kèm `department_id`.
-3. Người dùng hỏi. Backend tạo embedding cho câu hỏi, tìm các đoạn gần nhất **chỉ trong những phòng ban người đó được xem**.
-4. Ghép các đoạn tìm được vào prompt, LLM trả lời và trích dẫn nguồn (tên file, trang).
-5. Ghi audit log: ai hỏi, lúc nào, đã dùng tài liệu nào (nội dung câu hỏi có thể bật/tắt theo chính sách công ty).
+1. Trưởng phòng upload tài liệu và chọn phòng ban được xem.
+2. Worker trích văn bản (OCR nếu là bản scan), chia đoạn, tạo embedding, lưu kèm phòng ban.
+3. Khi có câu hỏi, Backend chỉ tìm trong các đoạn người hỏi được xem. Quyền được lọc trước khi nội dung tới model, vì model không giữ được bí mật đã nằm trong prompt.
+4. Nếu không có đoạn nào đủ liên quan, hệ thống trả lời là không tìm thấy thay vì để model tự đoán.
+5. Model trả lời kèm trích dẫn tên file và trang.
+6. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào. Việc lưu nội dung câu hỏi bật hoặc tắt theo chính sách công ty.
 
-## 5. Bảo mật
+Chất lượng đo bằng bộ câu hỏi cố định có đáp án: tìm đúng tài liệu, trả lời đúng, trích đúng nguồn, biết nói không tìm thấy. Bộ này chạy lại mỗi khi đổi model hoặc cách chia đoạn.
 
-- Không cổng nào ngoài 443 (và 80 để chuyển hướng) mở ra mạng.
-- Mật khẩu băm bằng argon2, JWT ngắn hạn kèm refresh token.
-- RBAC: `admin`, `dept_manager`, `user`; quyền tài liệu theo phòng ban.
-- Rate limit theo người dùng để một người không chiếm hết CPU/GPU.
-- Bí mật (mật khẩu DB, khóa JWT) đặt trong `.env`, không commit vào git.
-- Audit log chỉ được thêm vào, không sửa.
+## 5. Tự động hóa có người duyệt
 
-## 6. Định cỡ phần cứng (đề xuất cho doanh nghiệp)
+AI chỉ đề xuất hành động; Backend kiểm tra quyền và chờ người có thẩm quyền duyệt rồi mới thực hiện. Ví dụ quy trình nhân viên mới: Nhân sự nhập thông tin, AI soạn danh sách việc (tạo tài khoản, cấp máy, gửi tài liệu), trưởng phòng duyệt, hệ thống thực hiện và ghi nhật ký. Phần AI phân tích sự cố chỉ đọc log và số liệu, không có quyền chạy lệnh.
 
-| Quy mô | Phần cứng | Model | Ghi chú |
-|---|---|---|---|
-| Demo / PoC | Laptop 16GB RAM, không GPU | Qwen2.5 3B | 5–10 token/giây, 1–2 người dùng |
-| 20–50 người | Server 32–64GB RAM, GPU 16–24GB VRAM (RTX 4090 / L4) | Qwen2.5 7B–14B | Đủ cho dùng hằng ngày |
-| 100–300 người | 1–2 GPU 48–80GB (L40S / A100), chuyển sang vLLM | 14B–32B | Batching, nhiều người dùng đồng thời |
+## 6. Bảo mật
 
-Môi trường phát triển của dự án: Ryzen 5 7530U, 16GB RAM, không GPU rời, tương ứng mức PoC.
+**Cô lập mạng (đã có).** Backend, Ollama và PostgreSQL nằm trong mạng Docker `internal`, không có đường ra internet. `scripts/check-egress.sh` thử kết nối thật từ từng service và báo lỗi nếu có service nào ra được.
+
+Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; máy chủ production cần thêm firewall chặn chiều đi. Model tải bằng service `model-pull` chạy một lần, service này gắn volume model và không gắn volume dữ liệu.
+
+**Theo lộ trình:**
+
+- Mật khẩu băm bằng argon2, phiên đăng nhập ngắn hạn có làm mới.
+- Vai trò `admin`, `dept_manager`, `user`; quyền tài liệu theo phòng ban.
+- Nội dung tài liệu được coi là dữ liệu, không phải lệnh. Có bộ kiểm thử prompt injection và vượt quyền.
+- Rate limit và quota theo người dùng, phòng ban.
+- Nhật ký kiểm tra chỉ thêm, không sửa.
+- Bí mật đặt trong `.env`, không commit.
+
+## 7. Model và phần cứng
+
+| Quy mô | Phần cứng dự kiến | Model |
+|---|---|---|
+| Demo | Laptop 16GB RAM, không GPU | Qwen2.5 3B |
+| 20–50 người | GPU 16–24GB VRAM | Qwen3 8B hoặc 14B |
+| 100–300 người | 1–2 GPU từ 48GB, vLLM | Qwen3 14B hoặc 32B |
+
+Hai dòng server là ước lượng ban đầu, cần kiểm thử tải trước khi mua phần cứng.
+
+**Giấy phép.** Qwen2.5 3B dùng Qwen Research License, chỉ cho nghiên cứu và phi thương mại, nên chỉ dùng để demo. Triển khai trong doanh nghiệp dùng Qwen3 (Apache 2.0).
+
+Máy phát triển: Ryzen 5 7530U, 16GB RAM, không GPU rời. Qwen2.5 3B đạt khoảng 10 token/giây khi máy còn đủ RAM trống.
