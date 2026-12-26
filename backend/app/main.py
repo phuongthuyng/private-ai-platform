@@ -12,6 +12,7 @@ from .routes import (
     chat,
     conversations,
     documents,
+    invoices,
     operations,
     people,
     tickets,
@@ -35,7 +36,7 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
         await app.state.db.close()
 
     app = FastAPI(title="Private AI Platform API", version="0.5.0", lifespan=lifespan)
-    for module in (auth, chat, conversations, documents, people, operations, tickets):
+    for module in (auth, chat, conversations, documents, people, operations, tickets, invoices):
         app.include_router(module.router)
 
     @app.get("/health/live")
