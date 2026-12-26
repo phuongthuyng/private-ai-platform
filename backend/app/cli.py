@@ -113,7 +113,7 @@ def main() -> None:
     password = ""
     if args.command == "create-admin":
         if args.password_stdin:
-            password = sys.stdin.readline().rstrip("\n")
+            password = sys.stdin.readline().rstrip("\r\n")
         else:
             password = getpass.getpass("Password (at least 12 characters): ")
             if password != getpass.getpass("Repeat password: "):
