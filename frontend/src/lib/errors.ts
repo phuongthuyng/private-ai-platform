@@ -1,0 +1,78 @@
+/** Every code the API can return, in words that say what to do next. */
+const MESSAGES: Record<string, string> = {
+  not_authenticated: "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
+  invalid_credentials: "Email hoặc mật khẩu không đúng, hoặc tài khoản đã bị khóa.",
+  too_many_attempts: "Sai mật khẩu quá nhiều lần. Hãy thử lại sau {retry_after_minutes} phút.",
+  wrong_password: "Mật khẩu hiện tại không đúng.",
+  password_unchanged: "Mật khẩu mới phải khác mật khẩu hiện tại.",
+  passwords_differ: "Hai lần nhập mật khẩu mới không giống nhau.",
+  password_change_required: "Cần đổi mật khẩu trước khi tiếp tục.",
+  forbidden: "Bạn không có quyền thực hiện việc này.",
+  not_found: "Không tìm thấy. Nội dung có thể đã bị xóa hoặc bạn không còn quyền xem.",
+  question_too_long: "Câu hỏi về tài liệu dài tối đa {max_length} ký tự.",
+  daily_limit_reached: "Bạn đã dùng hết số câu hỏi hôm nay. Dùng lại được từ {resets_at}.",
+  department_quota_reached: "Phòng ban đã dùng hết hạn mức tháng. Dùng lại được từ {resets_at}.",
+  model_unavailable: "Model AI chưa phản hồi. Hãy thử lại, nếu vẫn lỗi thì liên hệ IT.",
+  model_busy: "Hệ thống đang bận trả lời người khác. Hãy thử lại sau ít phút.",
+  model_not_installed: "Model này chưa được tải về máy chủ.",
+  insufficient_memory: "Máy chủ không đủ bộ nhớ cho model này.",
+  file_too_large: "File quá lớn. Dung lượng tối đa là {max_mb} MB.",
+  unsupported_file: "Không hỗ trợ định dạng này. Dùng PDF, DOCX, XLSX, CSV, TXT hoặc MD.",
+  file_unchanged: "File này giống hệt bản đang có.",
+  upload_in_progress: "File cùng tên đang được tải lên. Hãy đợi một lát.",
+  confidential_cannot_be_company_wide: "Tài liệu Mật và Tối mật không thể mở cho toàn công ty.",
+  managed_by_source: "Tài liệu được đồng bộ từ thư mục {source}. Hãy xóa file trong thư mục đó.",
+  not_failed: "Tài liệu này không ở trạng thái lỗi.",
+  folder_overlaps: "Thư mục trùng hoặc lồng với nguồn đã có: {path}.",
+  unknown_department: "Phòng ban không còn tồn tại.",
+  department_exists: "Đã có phòng ban mang tên này.",
+  email_exists: "Email này đã có tài khoản.",
+  last_admin: "Đây là quản trị viên cuối cùng, không thể khóa hoặc đổi vai trò.",
+  too_many_requests: "Thao tác quá nhanh. Hãy đợi vài giây rồi thử lại.",
+  invalid_input: "Thông tin nhập chưa hợp lệ. Hãy kiểm tra lại.",
+  network: "Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.",
+};
+
+const DATE = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    detail: Record<string, unknown> = {},
+  ) {
+    super(messageFor(code, detail));
+  }
+}
+
+export function messageFor(code: string, detail: Record<string, unknown> = {}): string {
+  const text = MESSAGES[code] ?? "Có lỗi xảy ra. Hãy thử lại, nếu vẫn lỗi thì liên hệ IT.";
+  return text.replace(/\{(\w+)\}/g, (_, key: string) =>
+    key === "resets_at" ? DATE.format(new Date(String(detail[key]))) : String(detail[key] ?? ""),
+  );
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof ApiError ? error.message : messageFor("unknown");
+}
+
+/** Why a document or a folder could not be read, as reported by the worker. */
+const FILE_ERRORS: Record<string, string> = {
+  no_text_found: "Không tìm thấy chữ trong file",
+  unreadable_file: "File bị hỏng hoặc không đúng định dạng",
+  password_protected: "File có đặt mật khẩu",
+  too_many_pages: "File quá nhiều trang (tối đa 500)",
+  too_many_rows: "Bảng tính quá nhiều dòng (tối đa 20.000)",
+  file_too_large: "File quá lớn sau khi giải nén",
+  took_too_long: "Xử lý quá lâu",
+  ocr_failed: "Không nhận dạng được chữ trong bản scan",
+  model_unavailable: "Model tìm kiếm chưa phản hồi",
+  folder_empty: "Thư mục trống bất thường, có thể ổ mạng đã mất kết nối",
+  folder_not_found: "Không tìm thấy thư mục trong ổ chung",
+  path_outside_share: "Thư mục nằm ngoài ổ chung",
+  internal_error: "Lỗi xử lý, xem nhật ký của worker",
+};
+
+export function fileError(code: string | null): string {
+  return (code && FILE_ERRORS[code]) || code || "Lỗi không xác định";
+}

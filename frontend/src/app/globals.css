@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/* Names and values follow the variables of the Figma file (Color, Radius, text styles). */
+@theme {
+  --background-color-canvas: #f4f7f2;
+  --background-color-surface: #ffffff;
+  --background-color-subtle: #ebefe8;
+  --background-color-muted: #dde3d9;
+  --background-color-inverse: #141c15;
+  --background-color-brand: #1f7d37;
+  --background-color-brand-hover: #19632e;
+  --background-color-brand-subtle: #dcf2dd;
+  --background-color-brand-deep: #103c1e;
+  --background-color-accent: #c0ec3f;
+  --background-color-ai-subtle: #eff9ef;
+  --background-color-success-subtle: #f0fdf4;
+  --background-color-warning-subtle: #fffbeb;
+  --background-color-danger-subtle: #fef2f2;
+  --background-color-info-subtle: #eff6ff;
+  --background-color-danger: #dc2626;
+  --background-color-danger-hover: #b91c1c;
+  --background-color-status-success: #16a34a;
+  --background-color-status-warning: #f59e0b;
+  --background-color-status-info: #2563eb;
+
+  --text-color-primary: #141c15;
+  --text-color-secondary: #475345;
+  --text-color-tertiary: #647061;
+  --text-color-on-brand: #ffffff;
+  --text-color-on-accent: #0a2512;
+  --text-color-brand: #19632e;
+  --text-color-success: #15803d;
+  --text-color-warning: #b45309;
+  --text-color-danger: #b91c1c;
+  --text-color-info: #1d4ed8;
+
+  --border-color-default: #dde3d9;
+  --border-color-strong: #c2cbbe;
+  --border-color-brand: #1f7d37;
+  --border-color-danger: #ef4444;
+  --color-focus: #2f9a46;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 22px;
+  --text-base: 16px;
+  --text-base--line-height: 26px;
+}
+
+@theme inline {
+  --font-sans: var(--font-be-vietnam), system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-be-vietnam), sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border-color-default);
+  }
+  body {
+    @apply bg-canvas text-sm text-primary antialiased;
+  }
+  h1,
+  h2 {
+    @apply font-display font-semibold tracking-tight;
+  }
+  button,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(16 60 30 / 0.45);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .login-panel {
+    background:
+      radial-gradient(55% 40% at 95% 0%, #1a6330 0%, transparent 100%),
+      radial-gradient(50% 45% at 105% 100%, #c0ec3f 15%, transparent 100%),
+      radial-gradient(95% 50% at 25% 100%, #2f9a46 35%, transparent 100%), #0a2512;
+  }
+  .chat-glow {
+    background:
+      radial-gradient(45% 75% at 12% 100%, #bfe6c5 0%, transparent 100%),
+      radial-gradient(30% 65% at 58% 105%, #dff59b 0%, transparent 100%),
+      radial-gradient(35% 90% at 100% 90%, #97d3a1 0%, transparent 100%);
+  }
+  .answer {
+    @apply space-y-2 text-base wrap-break-word;
+    ul {
+      @apply list-disc space-y-1 pl-5;
+    }
+    ol {
+      @apply list-decimal space-y-1 pl-5;
+    }
+    h1,
+    h2,
+    h3,
+    h4 {
+      @apply font-sans text-base font-semibold tracking-normal;
+    }
+    code {
+      @apply rounded-sm bg-subtle px-1 font-mono text-[13px];
+    }
+    pre {
+      @apply overflow-x-auto rounded-md bg-subtle p-3;
+    }
+    pre code {
+      @apply bg-transparent p-0;
+    }
+    table {
+      @apply block overflow-x-auto text-sm;
+    }
+    th,
+    td {
+      @apply border px-3 py-1.5 text-left;
+    }
+  }
+}
