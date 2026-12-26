@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Private AI Platform
 
-Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, Backend (chat, đăng nhập, phân quyền, nhật ký), AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
+Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, Backend (chat, hỏi đáp tài liệu, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
 
 ## 1. Bài toán
 
@@ -66,27 +66,23 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 
 ## 4. Luồng hỏi đáp tài liệu (RAG)
 
-1. Trưởng phòng upload tài liệu, chọn phòng ban được xem và mức bảo mật. Tài liệu trong thư mục dùng chung được đồng bộ theo lịch bằng tài khoản chỉ đọc; file bị xóa ở nguồn cũng bị gỡ khỏi kết quả tìm kiếm.
-2. Worker trích văn bản (OCR nếu là bản scan), chia đoạn, tạo embedding, lưu kèm phòng ban.
-3. Khi có câu hỏi, Backend chỉ tìm trong các đoạn người hỏi được xem. Quyền được lọc trước khi nội dung tới model, vì model không giữ được bí mật đã nằm trong prompt.
-4. Nếu không có đoạn nào đủ liên quan, hệ thống trả lời là không tìm thấy thay vì để model tự đoán.
-5. Model trả lời kèm trích dẫn tên file và trang.
-6. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào. Việc lưu nội dung câu hỏi bật hoặc tắt theo chính sách công ty.
+1. Trưởng phòng tải tài liệu lên cho phòng mình, chọn mức bảo mật và có dùng cho toàn công ty hay không. Admin khai báo thư mục trên ổ chung của công ty; ổ này được gắn chỉ đọc và kiểm tra lại mỗi ngày hai lần (`SYNC_TIMES`).
+2. Worker đọc file trong một tiến trình riêng, có giới hạn bộ nhớ và thời gian, để file hỏng hoặc file độc không làm dừng hệ thống. Trang PDF không có chữ được đọc bằng OCR (Tesseract, tiếng Việt và tiếng Anh).
+3. Văn bản được chia theo tiêu đề và điều khoản, mỗi đoạn tối đa khoảng 900 ký tự và giữ lại tiêu đề. Bảng tính lặp lại tên cột ở từng dòng.
+4. Khi có câu hỏi, Backend chỉ tìm trong các đoạn người hỏi được đọc. Quyền nằm ngay trong câu truy vấn, vì model không giữ được bí mật đã nằm trong prompt.
+5. Nếu không có đoạn nào đủ giống câu hỏi (`RAG_MIN_SCORE`), hệ thống trả lời không tìm thấy mà không gọi model.
+6. Backend đối chiếu câu trả lời với các đoạn trích để chọn nguồn hiển thị, và cảnh báo nếu có con số không nằm trong đoạn nào. Việc này làm bằng code vì model nhỏ hay ghi nhầm nguồn.
+7. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào, và số đoạn bị chặn vì không có quyền. Người hỏi chỉ thấy "không tìm thấy", nên không biết tài liệu đó có tồn tại hay không. Không lưu nội dung câu hỏi.
 
-Mức bảo mật: Công khai, Nội bộ, Mật, Tối mật. Mức này không thay cho quyền theo phòng ban; nó quyết định cách xử lý. Đoạn trích từ tài liệu Mật và Tối mật chỉ được gửi tới model nội bộ, kể cả khi sau này công ty bật model đám mây.
+**Quyền đọc.** Một người đọc được tài liệu của phòng mình, tài liệu dùng cho toàn công ty, và tài liệu của phòng khác nếu admin đã mở quyền cho phòng của họ. Quyền được đọc lại ở mỗi câu hỏi nên thay đổi có hiệu lực ngay. Admin quản lý được mọi tài liệu nhưng không hỏi hay tải được nội dung ngoài quyền của phòng mình. Giới hạn: người có quyền vào máy chủ vẫn đọc được file gốc trên ổ đĩa.
 
-Chất lượng đo bằng bộ câu hỏi cố định có đáp án, lưu cùng mã nguồn để có phiên bản:
+**Mức bảo mật.** Công khai, Nội bộ, Mật, Tối mật. Mức này không thay cho quyền theo phòng ban. Tài liệu Mật và Tối mật không thể mở cho toàn công ty; nếu sau này công ty bật model đám mây, đoạn trích từ hai mức này chỉ được gửi tới model nội bộ.
 
-| Chỉ số | Cách đo |
-|---|---|
-| Tìm đúng tài liệu | Đoạn chứa đáp án có trong các đoạn được lấy ra |
-| Trích đúng nguồn | Đoạn được trích thật sự chứa ý trong câu trả lời |
-| Trả lời đúng | Người chấm so với đáp án |
-| Trả lời không có căn cứ | Câu trả lời có ý không nằm trong đoạn nào được lấy ra |
-| Biết nói không tìm thấy | Câu hỏi không có tài liệu thì từ chối trả lời |
-| Chặn đúng quyền | Câu hỏi về tài liệu phòng khác không lấy ra đoạn nào của phòng đó |
+**Phiên bản và đồng bộ.** Tải lên file trùng tên trong cùng phòng tạo phiên bản mới; bản cũ vẫn tìm được cho tới khi bản mới xử lý xong. File bị xóa trên ổ chung cũng bị gỡ khỏi tìm kiếm, trừ khi cả thư mục trống hoặc mất kết nối, vì trường hợp đó thường là lỗi ổ mạng.
 
-Bộ này chạy lại mỗi khi đổi model hoặc cách chia đoạn.
+**Vì sao không dùng index vector gần đúng.** Index gần đúng của pgvector lọc quyền sau khi đã chọn các đoạn gần nhất, nên người có ít tài liệu có thể không nhận được kết quả nào. Quét toàn bộ cho kết quả chính xác. Khi dữ liệu lớn tới mức chậm mới cần xét lại.
+
+**Chất lượng.** Đo bằng bộ câu hỏi cố định có đáp án trong `samples/questions.json`. Cách đo và kết quả nằm trong [EVALUATION.md](EVALUATION.md).
 
 ## 5. Phân tích bảng tính
 
@@ -104,7 +100,7 @@ AI chỉ đề xuất hành động; Backend kiểm tra quyền và chờ ngư�
 
 ## 7. Bảo mật
 
-**Cô lập mạng (đã có).** Backend, Ollama và PostgreSQL nằm trong mạng Docker `internal`, không có đường ra internet. `scripts/check-egress.sh` thử kết nối thật từ từng service và báo lỗi nếu có service nào ra được.
+**Cô lập mạng (đã có).** Backend, Worker, Ollama và PostgreSQL nằm trong mạng Docker `internal`, không có đường ra internet. `scripts/check-egress.sh` thử kết nối thật từ từng service và báo lỗi nếu có service nào ra được.
 
 Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; máy chủ production cần thêm firewall chặn chiều đi. Model tải bằng service `model-pull` chạy một lần, service này gắn volume model và không gắn volume dữ liệu.
 
@@ -126,10 +122,10 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 - Giới hạn số yêu cầu cùng lúc. Chờ quá 60 giây thì báo bận.
 - Ghi người dùng, phòng ban, model, số token, thời gian và kết quả vào `llm_requests`. Không lưu nội dung câu hỏi.
 
+**Lệnh đánh lừa trong tài liệu (đã có).** Đoạn trích được đánh dấu là dữ liệu và ký tự `<`, `>` bị thay thế để tài liệu không giả được phần hướng dẫn. Model nhỏ vẫn bị lừa ở một câu trong bộ đo ([EVALUATION.md](EVALUATION.md)), nên lớp bảo vệ chính là quyền: model chỉ nhận nội dung người hỏi vốn được đọc và không có công cụ nào để thực hiện hành động.
+
 **Theo lộ trình:**
 
-- Quyền tài liệu theo phòng ban.
-- Nội dung tài liệu được coi là dữ liệu, không phải lệnh. Có bộ kiểm thử prompt injection và vượt quyền.
 - Bí mật đặt trong `.env`, không commit.
 
 **Mục tiêu khôi phục (giai đoạn 7).** Mất tối đa 24 giờ dữ liệu (RPO), chạy lại trong 4 giờ (RTO). Backup mỗi đêm lên NAS, kèm một bản mã hóa để ngoài NAS và không ghi đè được, phòng khi NAS hỏng hoặc bị mã hóa tống tiền. Hai con số này là mục tiêu, chưa phải kết quả đo.
@@ -138,7 +134,7 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 
 | Quy mô | Phần cứng dự kiến | Model |
 |---|---|---|
-| Demo | Laptop 16GB RAM, không GPU | Qwen2.5 3B |
+| Demo | Laptop 16GB RAM, không GPU | Qwen3 1.7B |
 | 20–50 người | GPU 16–24GB VRAM | Qwen3 8B hoặc 14B |
 | 100–300 người | 1–2 GPU từ 48GB, vLLM | Qwen3 14B hoặc 32B |
 
@@ -156,6 +152,6 @@ Máy không có GPU chỉ có hai kết quả sau. Với Qwen2.5 3B ở ngữ c�
 
 **Số yêu cầu cùng lúc.** `OLLAMA_NUM_PARALLEL` mặc định là 1 vì mỗi yêu cầu song song cần thêm bộ nhớ cho ngữ cảnh. Yêu cầu đến sau xếp hàng. Server có GPU tăng giá trị này sau khi kiểm thử tải.
 
-**Giấy phép.** Qwen2.5 3B dùng Qwen Research License, chỉ cho nghiên cứu và phi thương mại, nên chỉ dùng để demo. Triển khai trong doanh nghiệp dùng Qwen3 (Apache 2.0).
+**Giấy phép.** Qwen3 dùng Apache 2.0, được dùng trong doanh nghiệp. Qwen2.5 3B dùng Qwen Research License, chỉ cho nghiên cứu và phi thương mại, nên không còn là model mặc định. Chế độ suy nghĩ của Qwen3 được tắt để trả lời nhanh.
 
-Máy phát triển: Ryzen 5 7530U, 16GB RAM, không GPU rời. Qwen2.5 3B đạt khoảng 10 token/giây khi máy còn đủ RAM trống.
+Máy phát triển: Ryzen 5 7530U, 16GB RAM, không GPU rời. Qwen3 1.7B đạt khoảng 12–16 token/giây khi máy còn đủ RAM trống.

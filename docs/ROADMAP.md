@@ -6,7 +6,7 @@ Mỗi giai đoạn kết thúc bằng một phiên bản chạy được và dem
 |---|---|---|
 | **0. Nền móng** (xong) | Docker Compose (Nginx, Backend, Ollama, Postgres), API chat streaming, trang chat thử | DevOps, Backend |
 | **1. Lõi hệ thống** (xong phần API) | Đăng nhập, phòng ban, vai trò, nhật ký kiểm tra, AI Gateway, hạn mức sử dụng, ước tính bộ nhớ trước khi tải model, cô lập mạng | Backend, Security |
-| **2. Tri thức nội bộ** | Upload tài liệu, đồng bộ từ thư mục dùng chung, mức bảo mật tài liệu, OCR cơ bản, embedding, tìm kiếm pgvector lọc theo quyền, trích dẫn nguồn, bộ câu hỏi chấm điểm, kiểm thử vượt quyền | AI / LLM |
+| **2. Tri thức nội bộ** (xong phần API) | Upload tài liệu, đồng bộ từ thư mục dùng chung, mức bảo mật tài liệu, OCR cơ bản, embedding, tìm kiếm pgvector lọc theo quyền, trích dẫn nguồn, bộ câu hỏi chấm điểm, kiểm thử vượt quyền | AI / LLM |
 | **3. Giao diện** | Next.js theo thiết kế Figma: chat, tài liệu, quản trị | Full-stack |
 | **4. Ứng dụng phòng ban** | Trợ lý nhân sự, IT Helpdesk, trích xuất hóa đơn ra Excel, phân tích bảng tính Excel/CSV | AI, Full-stack |
 | **5. Tự động hóa** | Tool calling, quy trình nhân viên mới có người duyệt trước khi thực hiện, xử lý khi một bước bị lỗi | AI, Backend |
@@ -46,4 +46,3 @@ Phạm vi thiết kế đã chốt ở Figma v2.2. Thay đổi sau đó chỉ đ
 - `BACKUP_RESTORE.md`: quy trình backup và khôi phục
 - `SECURITY.md`: mô hình bảo mật, các rủi ro và cách giảm thiểu
 - `BENCHMARK.md`: hiệu năng các model trên các cấu hình phần cứng
-- `EVALUATION.md`: bộ câu hỏi và điểm chất lượng của hỏi đáp tài liệu

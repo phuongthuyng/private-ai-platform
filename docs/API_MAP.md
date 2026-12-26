@@ -19,4 +19,14 @@ API đã chạy và có test. Giao diện Next.js làm ở giai đoạn 3.
 | 28 Nhật ký kiểm tra | `GET /api/admin/audit` | `audit_log` | `admin` | `test_permissions.py` |
 | 33 Mức sử dụng | `GET /api/admin/usage`, hạn mức sửa qua `PATCH /api/admin/departments/{id}` | `llm_requests`, `departments` | `admin`; `dept_manager` chỉ xem phòng mình | `test_gateway.py`, `test_permissions.py` |
 
-Chưa làm trong giai đoạn 1: xác thực hai bước và quên mật khẩu (21, 22, cùng Keycloak ở giai đoạn 7), ma trận quyền tài liệu ở màn 23 (giai đoạn 2), thông báo khi đạt 80% hạn mức (giai đoạn 6).
+Chưa làm trong giai đoạn 1: xác thực hai bước và quên mật khẩu (21, 22, cùng Keycloak ở giai đoạn 7), thông báo khi đạt 80% hạn mức (giai đoạn 6).
+
+## Giai đoạn 2: tri thức nội bộ
+
+| Màn hình | API | Bảng dữ liệu | Quyền | Test |
+|---|---|---|---|---|
+| 02 Trò chuyện, hỏi tài liệu | `POST /api/chat` với `use_documents: true` | `chunks`, `documents`, `llm_requests`, `audit_log` | Chỉ tìm trong tài liệu người hỏi được đọc | `test_documents.py` |
+| Danh sách tài liệu | `GET /api/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/file` | `documents` | Tài liệu được đọc; `admin` thấy tên và trạng thái của mọi tài liệu nhưng không mở được nội dung ngoài quyền của mình | `test_documents.py` |
+| 12 Tải lên tài liệu | `POST /api/documents`, `PATCH /api/documents/{id}`, `POST /api/documents/{id}/retry`, `DELETE /api/documents/{id}` | `documents`, `chunks`, `audit_log` | `admin`; `dept_manager` với tài liệu của phòng mình | `test_documents.py`, `test_extract.py` |
+| 23 Phòng ban, quyền đọc tài liệu | `PUT /api/admin/departments/{id}/readable` | `department_access` | `admin` | `test_documents.py` |
+| 34 Nguồn tài liệu | `GET`, `POST /api/admin/sources`, `POST /api/admin/sources/{id}/sync`, `DELETE /api/admin/sources/{id}` | `document_sources`, `documents` | `admin` | `test_documents.py` |
