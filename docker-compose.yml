@@ -39,7 +39,7 @@ services:
       - ollama_models:/root/.ollama
     environment:
       OLLAMA_KEEP_ALIVE: 30m
-      OLLAMA_NUM_PARALLEL: 2
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
     # Uncomment on a server with an NVIDIA GPU (needs nvidia-container-toolkit):
     # deploy:
     #   resources:
