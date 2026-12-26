@@ -1,4 +1,4 @@
-"""Background process: indexes documents, and reads tickets and invoices."""
+"""Background process: indexes documents, and reads tickets, invoices and spreadsheets."""
 import asyncio
 import logging
 from datetime import UTC, datetime
@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from . import db as database
-from . import helpdesk, invoices, jobs, sources, storage
+from . import helpdesk, invoices, jobs, sheets, sources, storage
 from .config import settings
 from .documents import to_vector
 from .gateway import Gateway
@@ -15,7 +15,9 @@ from .gateway import Gateway
 log = logging.getLogger("worker")
 EMBED_BATCH = 8
 _WORKER_LOCK = 7_301_003
-JOBS: dict[str, jobs.Handler] = {"tickets": helpdesk.assist, "invoices": invoices.read}
+JOBS: dict[str, jobs.Handler] = {
+    "tickets": helpdesk.assist, "invoices": invoices.read, "sheets": sheets.read,
+}
 
 
 async def index(db: Any, gateway: Gateway, document: Any) -> None:
@@ -94,6 +96,14 @@ async def delete_old_conversations(db: Any) -> None:
     )
 
 
+async def delete_unsaved_sheets(db: Any) -> None:
+    old = await db.fetch(
+        "DELETE FROM sheets WHERE NOT saved AND created_at < now() - interval '1 day' RETURNING id"
+    )
+    for sheet in old:
+        await asyncio.to_thread(storage.keep_only, f"sheets/{sheet['id']}")
+
+
 async def sync_due(db: Any) -> None:
     due = await db.fetch(
         "SELECT * FROM document_sources WHERE sync_requested OR last_sync_at < $1 ORDER BY id",
@@ -107,6 +117,7 @@ async def index_documents(db: Any, gateway: Gateway) -> None:
     while True:
         await sync_due(db)
         await delete_old_conversations(db)
+        await delete_unsaved_sheets(db)
         if not await index_next(db, gateway):
             await asyncio.sleep(2)
 
@@ -132,10 +143,12 @@ async def main() -> None:
         for table in JOBS:
             await jobs.recover(db, table)
         log.info("ready")
-        # Side by side, so an invoice does not wait for a long document.
+        # Side by side, so an invoice does not wait for a long document, and a
+        # spreadsheet, which needs no model, does not wait for an invoice.
         async with asyncio.TaskGroup() as group:
             group.create_task(index_documents(db, gateway))
-            group.create_task(run_jobs(db, gateway, *JOBS))
+            group.create_task(run_jobs(db, gateway, "tickets", "invoices"))
+            group.create_task(run_jobs(db, gateway, "sheets"))
 
 
 if __name__ == "__main__":
