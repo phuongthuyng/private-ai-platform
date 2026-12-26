@@ -5,10 +5,10 @@ Mỗi giai đoạn kết thúc bằng một phiên bản chạy được và dem
 | Giai đoạn | Nội dung | Mảng |
 |---|---|---|
 | **0. Nền móng** (xong) | Docker Compose (Nginx, Backend, Ollama, Postgres), API chat streaming, trang chat thử | DevOps, Backend |
-| **1. Lõi hệ thống** | Đăng nhập, phòng ban, vai trò, nhật ký kiểm tra, AI Gateway, cô lập mạng (đã xong) | Backend, Security |
+| **1. Lõi hệ thống** | Đăng nhập, phòng ban, vai trò, nhật ký kiểm tra, AI Gateway, ước tính bộ nhớ trước khi tải model, cô lập mạng (đã xong) | Backend, Security |
 | **2. Tri thức nội bộ** | Upload tài liệu, OCR cơ bản, embedding, tìm kiếm pgvector lọc theo quyền, trích dẫn nguồn, bộ câu hỏi chấm điểm, kiểm thử vượt quyền | AI / LLM |
 | **3. Giao diện** | Next.js theo thiết kế Figma: chat, tài liệu, quản trị | Full-stack |
-| **4. Ứng dụng phòng ban** | Trợ lý nhân sự, IT Helpdesk, trích xuất hóa đơn ra Excel | AI, Full-stack |
+| **4. Ứng dụng phòng ban** | Trợ lý nhân sự, IT Helpdesk, trích xuất hóa đơn ra Excel, phân tích bảng tính Excel/CSV | AI, Full-stack |
 | **5. Tự động hóa** | Tool calling, quy trình nhân viên mới có người duyệt trước khi thực hiện | AI, Backend |
 | **6. Vận hành** | Prometheus, Grafana, Loki, cảnh báo, AI tóm tắt sự cố (chỉ đọc), CI/CD với GitHub Actions | DevOps, System |
 | **7. Production mô phỏng** | Ubuntu Server cài bằng Ansible, HTTPS, Keycloak + LDAP, backup và diễn tập khôi phục, kiểm thử tải | IT Infrastructure |
@@ -18,6 +18,7 @@ Mỗi giai đoạn kết thúc bằng một phiên bản chạy được và dem
 
 - **Giai đoạn 1:** có test tự động cho đăng nhập và phân quyền; mọi lượt gọi model đều đi qua AI Gateway và được ghi nhật ký; `scripts/check-egress.sh` đạt.
 - **Giai đoạn 2:** nhân viên phòng này không lấy được nội dung tài liệu của phòng khác, kể cả khi câu hỏi hoặc tài liệu chứa lệnh đánh lừa model; có điểm chất lượng trả lời trên bộ câu hỏi cố định.
+- **Giai đoạn 4:** mọi con số trong báo cáo bảng tính khớp với kết quả tính bằng code trên file mẫu; dòng lỗi được liệt kê, không bị bỏ qua âm thầm.
 - **Giai đoạn 5:** không hành động nào làm thay đổi dữ liệu chạy khi chưa có người duyệt.
 - **Giai đoạn 7:** khôi phục được từ bản backup trên máy trắng, có ghi lại thời gian thực tế.
 
