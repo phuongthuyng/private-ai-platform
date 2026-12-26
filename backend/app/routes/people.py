@@ -58,7 +58,9 @@ class UserUpdate(BaseModel):
 @router.get("/departments")
 async def list_departments(_: Admin, db: Db) -> list[dict]:
     rows = await db.fetch(
-        "SELECT d.*, count(u.id) FILTER (WHERE u.is_active) AS active_users"
+        "SELECT d.*, count(u.id) FILTER (WHERE u.is_active) AS active_users,"
+        " ARRAY(SELECT owner_id FROM department_access WHERE reader_id = d.id ORDER BY 1)"
+        " AS readable_departments"
         " FROM departments d LEFT JOIN users u ON u.department_id = d.id"
         " GROUP BY d.id ORDER BY d.name"
     )

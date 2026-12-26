@@ -15,6 +15,11 @@ ADMIN_ONLY = [
     ("GET", "/api/admin/audit"),
     ("GET", "/api/admin/models"),
     ("PUT", "/api/admin/routes/chat"),
+    ("GET", "/api/admin/sources"),
+    ("POST", "/api/admin/sources"),
+    ("POST", "/api/admin/sources/1/sync"),
+    ("DELETE", "/api/admin/sources/1"),
+    ("PUT", "/api/admin/departments/1/readable"),
 ]
 MANAGER_TOO = [("GET", "/api/admin/users"), ("GET", "/api/admin/usage")]
 
@@ -22,7 +27,7 @@ MANAGER_TOO = [("GET", "/api/admin/users"), ("GET", "/api/admin/usage")]
 def test_every_admin_route_is_covered(app):
     documented = {
         (method.upper(), path.replace("{department_id}", "1").replace("{user_id}", "1")
-            .replace("{purpose}", "chat"))
+            .replace("{purpose}", "chat").replace("{source_id}", "1"))
         for path, methods in app.openapi()["paths"].items()
         if path.startswith("/api/admin") for method in methods
     }

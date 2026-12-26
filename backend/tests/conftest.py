@@ -1,5 +1,7 @@
 import asyncio
 import json
+import re
+import zlib
 from contextlib import asynccontextmanager
 
 import asyncpg
@@ -13,15 +15,25 @@ from app.security import hash_password
 PASSWORD = "correct-horse-battery"
 
 
+def _embedding(text: str) -> list[float]:
+    """Texts that share words get similar vectors."""
+    vector = [0.0] * 1024
+    for word in set(re.findall(r"\w+", text.lower())):
+        vector[zlib.crc32(word.encode()) % 1024] = 1.0
+    return vector
+
+
 class FakeModelServer:
     """Answers like Ollama, without a model."""
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.embedded: list[str] = []
         self.called = asyncio.Event()
         self.models = [{"name": "qwen2.5:3b", "size": 1_900_000_000}]
         self.fail = False
         self.gate: asyncio.Event | None = None
+        self.tokens = ["Xin ", "chào"]
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -35,6 +47,14 @@ class FakeModelServer:
                 "qwen2.attention.head_count": 16, "qwen2.attention.head_count_kv": 2,
                 "qwen2.embedding_length": 2048,
             }})
+        if path == "/api/embed":
+            if self.fail:
+                return httpx.Response(500)
+            texts = json.loads(request.content)["input"]
+            self.embedded += texts
+            return httpx.Response(200, json={
+                "embeddings": [_embedding(t) for t in texts], "prompt_eval_count": 5 * len(texts),
+            })
         self.calls.append(json.loads(request.content))
         self.called.set()
         if self.fail:
@@ -42,10 +62,12 @@ class FakeModelServer:
         return httpx.Response(200, content=self._answer())
 
     async def _answer(self):
-        yield self._line({"message": {"content": "Xin "}})
+        first, *rest = self.tokens
+        yield self._line({"message": {"content": first}})
         if self.gate:
             await self.gate.wait()
-        yield self._line({"message": {"content": "chào"}})
+        for token in rest:
+            yield self._line({"message": {"content": token}})
         yield self._line({
             "message": {"content": ""}, "done": True, "done_reason": "stop",
             "prompt_eval_count": 30, "eval_count": 20, "eval_duration": 2_000_000_000,
@@ -62,7 +84,9 @@ def model_server() -> FakeModelServer:
 
 
 @pytest.fixture
-async def app(model_server):
+async def app(model_server, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "documents_dir", str(tmp_path / "documents"))
+    monkeypatch.setattr(settings, "sources_dir", str(tmp_path / "share"))
     assert settings.database_url.endswith("_test"), "refusing to wipe a non-test database"
     conn = await asyncpg.connect(settings.database_url)
     await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")

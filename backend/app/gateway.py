@@ -19,7 +19,7 @@ from .deps import User, api_error
 
 log = logging.getLogger(__name__)
 
-Purpose = Literal["chat"]
+Purpose = Literal["chat", "documents"]
 _QUOTA_LOCK = 7_301_002
 
 
@@ -57,7 +57,7 @@ class Gateway:
                     (SELECT count(*) FROM llm_requests WHERE user_id = $2
                         AND status <> 'rejected' AND at >= day AT TIME ZONE $3) AS requests,
                     (SELECT coalesce(sum(prompt_tokens + completion_tokens), 0)
-                        FROM llm_requests WHERE department_id = d.id
+                        FROM llm_requests WHERE department_id = d.id AND purpose <> 'indexing'
                         AND at >= month AT TIME ZONE $3) AS tokens
                 FROM departments d, period WHERE d.id = $1
                 """,
@@ -80,7 +80,8 @@ class Gateway:
         return request_id, model
 
     async def stream(
-        self, request_id: int, model: str, messages: list[dict]
+        self, request_id: int, model: str, messages: list[dict],
+        embedding_tokens: int = 0, temperature: float | None = None,
     ) -> AsyncIterator[dict]:
         """Yields {"token"}, {"status"}, {"error"} and a final {"done"} event."""
         started = time.monotonic()
@@ -100,7 +101,7 @@ class Gateway:
                 # Replaced by the real count at the end. Counted from here so that
                 # closing the page early does not make a request free.
                 prompt_tokens = sum(len(m["content"]) for m in messages) // 4
-                async for chunk in self._generate(model, messages):
+                async for chunk in self._generate(model, messages, temperature):
                     if token := chunk.get("message", {}).get("content"):
                         completion_tokens += 1
                         yield {"token": token}
@@ -128,21 +129,58 @@ class Gateway:
         finally:
             # Runs even when the client has disconnected.
             with anyio.CancelScope(shield=True):
-                await self._db.execute(
-                    "UPDATE llm_requests SET status = $2, prompt_tokens = $3,"
-                    " completion_tokens = $4, duration_ms = $5 WHERE id = $1",
-                    request_id, status, prompt_tokens, completion_tokens,
+                await self.finish(
+                    request_id, status, prompt_tokens + embedding_tokens, completion_tokens,
                     int((time.monotonic() - started) * 1000),
                 )
 
-    async def _generate(self, model: str, messages: list[dict]) -> AsyncIterator[dict]:
+    async def finish(
+        self, request_id: int, status: str, prompt_tokens: int = 0,
+        completion_tokens: int = 0, duration_ms: int = 0,
+    ) -> None:
+        await self._db.execute(
+            "UPDATE llm_requests SET status = $2, prompt_tokens = $3,"
+            " completion_tokens = $4, duration_ms = $5 WHERE id = $1",
+            request_id, status, prompt_tokens, completion_tokens, duration_ms,
+        )
+
+    async def embed(self, texts: list[str]) -> tuple[list[list[float]], int]:
+        """Returns one vector per text, and the tokens used."""
+        r = await self._client.post(
+            "/api/embed", json={"model": self._settings.embed_model, "input": texts}
+        )
+        if r.is_error:
+            log.error("model server: %s", r.text[:500])
+        r.raise_for_status()
+        body = r.json()
+        return body["embeddings"], body.get("prompt_eval_count", 0)
+
+    async def embed_for_index(self, department_id: int, texts: list[str]) -> list[list[float]]:
+        """Recorded like every model call, but does not use up the department's quota."""
+        started = time.monotonic()
+        vectors, tokens = await self.embed(texts)
+        await self._db.execute(
+            "INSERT INTO llm_requests"
+            " (department_id, purpose, model, status, prompt_tokens, duration_ms)"
+            " VALUES ($1, 'indexing', $2, 'ok', $3, $4)",
+            department_id, self._settings.embed_model, tokens,
+            int((time.monotonic() - started) * 1000),
+        )
+        return vectors
+
+    async def _generate(
+        self, model: str, messages: list[dict], temperature: float | None
+    ) -> AsyncIterator[dict]:
         payload = {
             "model": model,
             "messages": messages,
             "stream": True,
+            # Hidden reasoning is slow and would use up the answer's token limit.
+            "think": False,
             "options": {
                 "num_ctx": self._settings.model_context,
                 "num_predict": self._settings.max_output_tokens,
+                **({} if temperature is None else {"temperature": temperature}),
             },
         }
         async with self._client.stream("POST", "/api/chat", json=payload) as r:

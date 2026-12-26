@@ -1,10 +1,15 @@
 FROM python:3.12-slim AS base
 
+# Reads scanned documents, in Vietnamese and English.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && install -d -o appuser /data/documents
 
 FROM base AS test
 COPY requirements-dev.txt pyproject.toml ./

@@ -23,5 +23,13 @@ class Settings(BaseSettings):
     max_output_tokens: int = 1024
     gpu_vram_gb: float = 0
 
+    documents_dir: str = "/data/documents"
+    sources_dir: str = "/sources"
+    sync_times: str = "12:00,18:00"
+    max_upload_mb: int = 50
+    extract_timeout: float = 900
+    rag_top_k: int = 5
+    rag_min_score: float = 0.5
+
 
 settings = Settings()

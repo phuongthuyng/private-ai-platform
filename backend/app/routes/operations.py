@@ -1,5 +1,5 @@
 """Usage, audit log and models."""
-from typing import Literal
+from typing import Literal, get_args
 
 import httpx
 from fastapi import APIRouter, Query, Request
@@ -30,6 +30,7 @@ async def usage(user: Manager, db: Db) -> dict:
                coalesce(sum(r.prompt_tokens + r.completion_tokens), 0)::bigint AS tokens
         FROM departments d
         LEFT JOIN llm_requests r ON r.department_id = d.id AND r.at >= {month}
+            AND r.purpose <> 'indexing'
         WHERE $1::int IS NULL OR d.id = $1
         GROUP BY d.id ORDER BY tokens DESC, d.name
         """,
@@ -98,8 +99,9 @@ async def _assess(request: Request) -> dict:
 
 @router.get("/models")
 async def list_models(_: Admin, request: Request) -> dict:
-    chat_model = await request.app.state.gateway.model_for("chat")
-    return {"routes": {"chat": chat_model}, **await _assess(request)}
+    gateway = request.app.state.gateway
+    routes = {purpose: await gateway.model_for(purpose) for purpose in get_args(Purpose)}
+    return {"routes": routes, **await _assess(request)}
 
 
 @router.put("/routes/{purpose}")

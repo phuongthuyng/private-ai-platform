@@ -30,6 +30,12 @@ DEMO_USERS = [
     ("ha.le@congty.vn", "Lê Thu Hà", "user", "Kế toán"),
     ("khoa.tran@congty.vn", "Trần Minh Khoa", "user", "Kinh doanh"),
 ]
+# folder below SOURCES_PATH, department, company-wide, confidentiality
+DEMO_SOURCES = [
+    ("chung", "Nhân sự", True, "internal"),
+    ("nhan-su", "Nhân sự", False, "confidential"),
+    ("ke-toan", "Kế toán", False, "internal"),
+]
 
 
 async def create_admin(pool: asyncpg.Pool, email: str, name: str, password: str) -> None:
@@ -68,6 +74,12 @@ async def seed_demo(pool: asyncpg.Pool) -> str | None:
             if user_id:
                 created += 1
                 await audit.record(conn, "user.create", target=email, role=role, via="seed-demo")
+        for source in DEMO_SOURCES:
+            await conn.execute(
+                "INSERT INTO document_sources (path, department_id, company_wide, confidentiality)"
+                " SELECT $1, id, $3, $4 FROM departments WHERE name = $2 ON CONFLICT DO NOTHING",
+                *source,
+            )
     return password if created else None
 
 

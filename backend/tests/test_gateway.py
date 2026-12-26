@@ -134,7 +134,7 @@ async def test_route_change_applies_to_the_next_question(client_for, db, model_s
         await ask(client)
         assert model_server.calls[-1]["model"] == "small"
         listing = (await client.get("/api/admin/models")).json()
-        assert listing["routes"] == {"chat": "small"}
+        assert listing["routes"] == {"chat": "small", "documents": settings.chat_model}
     assert await db.fetchval("SELECT count(*) FROM audit_log WHERE action = 'model.route'") == 1
 
 

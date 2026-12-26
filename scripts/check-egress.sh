@@ -19,11 +19,12 @@ check() {
 
 # 1.1.1.1 is an IP on purpose: a DNS failure alone must not count as isolation.
 check backend python -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)" & backend=$!
+check worker python -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)" & worker=$!
 check postgres timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' & postgres=$!
 check ollama timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' & ollama=$!
 
 failed=0
-for pid in $backend $postgres $ollama; do
+for pid in $backend $worker $postgres $ollama; do
   wait "$pid" || failed=1
 done
 exit $failed

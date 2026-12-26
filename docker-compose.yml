@@ -19,9 +19,11 @@ services:
       context: ./backend
       target: runtime
     env_file: .env
-    environment:
+    environment: &backend-env
       OLLAMA_URL: http://ollama:11434
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - documents:/data/documents
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,6 +36,43 @@ services:
       retries: 5
     networks: [internal]
     restart: unless-stopped
+
+  # Reads and indexes documents. Kept apart from the API so that a large file
+  # never slows down a login or a question.
+  worker:
+    build:
+      context: ./backend
+      target: runtime
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment: *backend-env
+    volumes:
+      - documents:/data/documents
+      - ${SOURCES_PATH:-./samples/documents}:/sources:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    networks: [internal]
+    restart: unless-stopped
+
+  # Scores answers on the sample questions, in a database of its own.
+  # Usage: docker compose run --rm evaluate
+  evaluate:
+    build:
+      context: ./backend
+      target: runtime
+    profiles: [tools]
+    entrypoint: ["python", "-m", "app.evaluate"]
+    env_file: .env
+    environment:
+      <<: *backend-env
+      SOURCES_DIR: /samples/documents
+      DOCUMENTS_DIR: /tmp/documents
+    volumes:
+      - ./samples:/samples:ro
+    networks: [internal]
 
   ollama:
     image: ollama/ollama:latest
@@ -90,3 +129,4 @@ networks:
 volumes:
   ollama_models:
   pg_data:
+  documents:

@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from . import db
 from .config import settings
 from .gateway import Gateway
-from .routes import auth, chat, operations, people
+from .routes import auth, chat, documents, operations, people
 
 
 def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
@@ -26,8 +26,8 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
         await client.aclose()
         await app.state.db.close()
 
-    app = FastAPI(title="Private AI Platform API", version="0.2.0", lifespan=lifespan)
-    for module in (auth, chat, people, operations):
+    app = FastAPI(title="Private AI Platform API", version="0.3.0", lifespan=lifespan)
+    for module in (auth, chat, documents, people, operations):
         app.include_router(module.router)
 
     @app.get("/health/live")
@@ -49,6 +49,9 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
             checks["ollama"] = "ok"
             chat_model = await gateway.model_for("chat")
             checks["chat_model"] = "ok" if chat_model in names else "not pulled"
+            embed_model = settings.embed_model
+            pulled = embed_model in names or f"{embed_model}:latest" in names
+            checks["embed_model"] = "ok" if pulled else "not pulled"
         except Exception as e:  # noqa: BLE001
             checks["ollama"] = f"error: {e.__class__.__name__}"
         ok = all(v == "ok" for v in checks.values())
