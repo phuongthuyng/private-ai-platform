@@ -20,6 +20,13 @@
   input { flex: 1; padding: .6rem; border: 1px solid #b9c2b8; border-radius: 8px; font-size: 1rem; }
   button { padding: .6rem 1rem; border: 0; border-radius: 8px; background: #217a37; color: #fff; font-size: 1rem; cursor: pointer; }
   button.plain { background: none; color: #217a37; }
+  .option { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; }
+  .option input { flex: none; }
+  details { font-size: .9rem; margin-top: .3rem; }
+  .excerpt { border-left: 3px solid #217a37; margin: .4rem 0; padding-left: .7rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: .75rem; }
+  th, td { text-align: left; padding: .4rem .5rem .4rem 0; border-bottom: 1px solid #dde2da; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
   button:disabled { opacity: .5; cursor: default; }
 </style>
 </head>
@@ -48,6 +55,17 @@
     <input id="q" aria-label="Câu hỏi" placeholder="Nhập câu hỏi" autocomplete="off" required>
     <button id="send">Gửi</button>
   </form>
+  <label class="option"><input id="useDocuments" type="checkbox" checked> Trả lời từ tài liệu công ty</label>
+
+  <h2>Tài liệu</h2>
+  <form id="upload" hidden>
+    <input name="file" type="file" aria-label="Chọn tài liệu" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" required>
+    <button>Tải lên</button>
+  </form>
+  <table>
+    <thead><tr><th>Tên</th><th>Phòng ban</th><th>Trạng thái</th></tr></thead>
+    <tbody id="documents"></tbody>
+  </table>
 </main>
 <p id="message" class="error" role="alert"></p>
 
@@ -61,6 +79,14 @@ const MESSAGES = {
   daily_limit_reached: 'Bạn đã dùng hết số câu hỏi hôm nay.',
   department_quota_reached: 'Phòng ban đã dùng hết hạn mức tháng này.',
   model_busy: 'Hệ thống đang bận. Thử lại sau ít phút.',
+  file_unchanged: 'Tài liệu này đã có, nội dung không thay đổi.',
+  file_too_large: 'Tệp quá lớn.',
+  unsupported_file: 'Chỉ nhận PDF, DOCX, XLSX, CSV, TXT, MD.',
+  question_too_long: 'Câu hỏi quá dài để tìm trong tài liệu.',
+  unreadable_file: 'không đọc được tệp',
+  password_protected: 'tệp có mật khẩu',
+  no_text_found: 'không có chữ trong tệp',
+  took_too_long: 'xử lý quá lâu',
   model_unavailable: 'Chưa kết nối được model. Báo bộ phận IT nếu lỗi lặp lại.',
 };
 let history = [];
@@ -84,6 +110,8 @@ async function refresh() {
   $('change').hidden = !me?.must_change_password;
   $('chat').hidden = !me || me.must_change_password;
   $('who').textContent = me ? `${me.full_name} · ${me.department}` : '';
+  $('upload').hidden = !me || me.role === 'user';
+  if (me && !me.must_change_password) loadDocuments();
   if (!me) { history = []; $('log').textContent = ''; }
 }
 
@@ -101,6 +129,43 @@ onSubmit('login', '/api/auth/login');
 onSubmit('change', '/api/me/password');
 $('logout').addEventListener('click', async () => { await post('/api/auth/logout'); refresh(); });
 
+const STATUS = { queued: 'Đang chờ', processing: 'Đang xử lý', indexed: 'Sẵn sàng', failed: 'Lỗi' };
+let timer;
+async function loadDocuments() {
+  clearTimeout(timer);
+  const res = await fetch('/api/documents');
+  if (!res.ok) return;
+  const list = await res.json();
+  $('documents').replaceChildren(...list.map(d => {
+    const row = document.createElement('tr');
+    const status = STATUS[d.status] + (d.error ? ': ' + (MESSAGES[d.error] ?? d.error) : '');
+    for (const text of [d.name, d.company_wide ? 'Toàn công ty' : d.department, status]) {
+      row.appendChild(document.createElement('td')).textContent = text;
+    }
+    return row;
+  }));
+  if (list.some(d => d.status === 'queued' || d.status === 'processing')) timer = setTimeout(loadDocuments, 3000);
+}
+
+$('upload').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('message').textContent = '';
+  const res = await fetch('/api/documents', { method: 'POST', body: new FormData(e.target) });
+  if (!res.ok) { $('message').textContent = await errorText(res); return; }
+  e.target.reset();
+  loadDocuments();
+});
+
+function addSources(sources, cited) {
+  for (const s of sources.filter(s => cited.includes(s.index))) {
+    const box = document.createElement('details');
+    box.appendChild(document.createElement('summary')).textContent = `Nguồn: ${s.name}, ${s.location}`;
+    const text = box.appendChild(document.createElement('div'));
+    text.className = 'excerpt'; text.textContent = s.excerpt;
+    $('log').appendChild(box);
+  }
+}
+
 function add(cls, text) {
   const d = document.createElement('div');
   d.className = cls; d.textContent = text; $('log').appendChild(d); return d;
@@ -114,9 +179,11 @@ $('ask').addEventListener('submit', async e => {
   add('user', text);
   const out = add('assistant', 'Đang trả lời…');
   const fail = message => { out.textContent = message; out.classList.add('error'); };
-  let answer = '', done = false;
+  let answer = '', done = false, sources = [];
   try {
-    const res = await post('/api/chat', { messages: [...history, { role: 'user', content: text }] });
+    const res = await post('/api/chat', {
+      messages: [...history, { role: 'user', content: text }], use_documents: $('useDocuments').checked,
+    });
     if (res.status === 401) { await refresh(); $('message').textContent = 'Phiên đăng nhập đã hết hạn.'; return; }
     if (!res.ok) { fail(await errorText(res)); return; }
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -130,9 +197,13 @@ $('ask').addEventListener('submit', async e => {
         const ev = JSON.parse(p.slice(6));
         if (ev.status === 'queued') out.textContent = 'Đang chờ đến lượt…';
         if (ev.token) { answer += ev.token; out.textContent = answer; }
+        if (ev.sources) { sources = ev.sources; out.textContent = 'Đang đọc tài liệu…'; }
         if (ev.error) fail(MESSAGES[ev.error]);
         if (ev.done) {
           done = true;
+          addSources(sources, ev.cited ?? []);
+          if (ev.found && !ev.cited.length) add('meta', 'Không xác định được nguồn. Kiểm tra lại trước khi dùng.');
+          if (ev.unverified_numbers?.length) add('meta error', 'Số không có trong tài liệu: ' + ev.unverified_numbers.join(', ') + '. Kiểm tra lại trước khi dùng.');
           if (ev.generation_ms) add('meta', `${ev.completion_tokens} token · ${(ev.completion_tokens / ev.generation_ms * 1000).toFixed(1)} token/giây`);
         }
       }
