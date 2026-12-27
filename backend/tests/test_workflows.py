@@ -15,24 +15,6 @@ CALLS = [
 WARM = "Phòng Kinh doanh rất vui được đón bạn! Tôi là Ánh. Gọi số 1080 nhé."
 
 
-@pytest.fixture
-async def office(db, people, departments, password_hash, monkeypatch) -> dict[str, int]:
-    """HR runs onboarding, IT the helpdesk; Sales has a manager. Returns department ids."""
-    monkeypatch.setattr(automation, "RETRY_SECONDS", 0)
-    await db.execute(
-        "INSERT INTO department_apps VALUES ($1, 'onboarding'), ($2, 'helpdesk')",
-        departments["HR"], departments["IT"],
-    )
-    await db.execute(
-        "INSERT INTO users"
-        " (email, full_name, password_hash, role, department_id, must_change_password)"
-        " VALUES ('boss@test.vn', 'boss', $1, 'dept_manager', $2, false),"
-        " ('agent@test.vn', 'agent', $1, 'user', $3, false)",
-        password_hash, departments["Sales"], departments["IT"],
-    )
-    return departments
-
-
 async def start(hr, office, run_jobs=None, **changes) -> str:
     """A draft for a new employee of Sales. Returns its path below /api."""
     r = await hr.post("/api/onboarding", json={

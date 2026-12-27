@@ -78,6 +78,14 @@ async def current_user(user: SessionUser) -> User:
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+async def is_last_admin(conn: Any, user_id: int) -> bool:
+    """Locks every admin row, so that two requests cannot remove the last two admins."""
+    admins = await conn.fetch(
+        "SELECT id FROM users WHERE role = 'admin' AND is_active ORDER BY id FOR UPDATE"
+    )
+    return [a["id"] for a in admins] == [user_id]
+
+
 def can_use(user: User, app: str) -> bool:
     # Managers read reports about their department whatever it does.
     return app in user.apps or (app == "sheets" and user.role == "dept_manager")

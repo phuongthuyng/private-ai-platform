@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, StringConstraints
 
 from .. import audit
-from ..deps import Admin, App, ClientIp, Db, Manager, api_error
+from ..deps import Admin, App, ClientIp, Db, Manager, api_error, is_last_admin
 from ..security import hash_password, temporary_password
 
 router = APIRouter(prefix="/api/admin")
@@ -186,16 +186,13 @@ async def update_user(
     changes = body.model_dump(exclude_unset=True)
     try:
         async with db.acquire() as conn, conn.transaction():
-            # Locking every admin row keeps two requests from removing the last two admins.
-            admins = await conn.fetch(
-                "SELECT id FROM users WHERE role = 'admin' AND is_active ORDER BY id FOR UPDATE"
-            )
+            last_admin = await is_last_admin(conn, user_id)
             old = await conn.fetchrow("SELECT * FROM users WHERE id = $1 FOR UPDATE", user_id)
             if not old:
                 raise api_error(404, "not_found")
             new = {**old, **changes}
             stays_admin = new["role"] == "admin" and new["is_active"]
-            if [a["id"] for a in admins] == [user_id] and not stays_admin:
+            if last_admin and not stays_admin:
                 raise api_error(409, "last_admin")
             await conn.execute(
                 "UPDATE users SET full_name = $2, role = $3, department_id = $4, is_active = $5"

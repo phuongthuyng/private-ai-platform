@@ -1,4 +1,4 @@
-"""New employees, approvals, and access to other departments' documents."""
+"""New and leaving employees, approvals, and access to other departments' documents."""
 from datetime import date
 from typing import Annotated, Any, Literal
 
@@ -14,9 +14,20 @@ from ..automation import (
     steps_of,
     submit_access,
     suggest_email,
+    today,
     write_steps,
 )
-from ..deps import ClientIp, CurrentUser, Db, Manager, User, api_error, can_use, require_app
+from ..deps import (
+    ClientIp,
+    CurrentUser,
+    Db,
+    Manager,
+    User,
+    api_error,
+    can_use,
+    is_last_admin,
+    require_app,
+)
 from ..jobs import JobError
 from .people import Email
 
@@ -43,7 +54,7 @@ LISTING = f"""
     LEFT JOIN users s ON s.id = w.submitted_by LEFT JOIN users a ON a.id = w.decided_by
 """
 EDITABLE = ("draft", "rejected")
-OPEN = ("draft", "waiting", "rejected", "running", "failed")
+OPEN = ("draft", "waiting", "rejected", "scheduled", "running", "failed")
 
 
 class NewEmployee(BaseModel):
@@ -59,6 +70,16 @@ class NewEmployeeUpdate(NewEmployee):
     email: Email
     equipment: list[Item] = Field(max_length=10)
     documents: set[int] = Field(max_length=20)
+
+
+class Leaving(BaseModel):
+    leave_date: date
+    reason: Reason
+    equipment: list[Item] = Field(default=[], max_length=10)
+
+
+class NewLeaving(Leaving):
+    user_id: int
 
 
 class Decision(BaseModel):
@@ -85,6 +106,9 @@ class AccessRequest(BaseModel):
 def _manages(user: User, workflow: Any) -> bool:
     if workflow["kind"] == "onboarding":
         return can_use(user, "onboarding")
+    if workflow["kind"] == "offboarding":
+        # Not even someone from HR looks after their own.
+        return can_use(user, "onboarding") and workflow["data"]["user_id"] != user.id
     return can_use(user, "helpdesk") or workflow["submitted_by"] == user.id
 
 
@@ -122,19 +146,21 @@ async def _names(db: Any) -> dict[int, str]:
 
 @router.get("/workflows")
 async def list_workflows(
-    user: CurrentUser, db: Db, scope: Literal["onboarding", "waiting", "decided"]
+    user: CurrentUser, db: Db, scope: Literal["onboarding", "offboarding", "waiting", "decided"]
 ) -> list[dict]:
-    """Every onboarding for HR; what waits for this person; what this person decided."""
-    if scope == "onboarding":
+    """Who starts or leaves, for HR; what waits for this person; what this person decided."""
+    if scope in ("onboarding", "offboarding"):
         if not can_use(user, "onboarding"):
             raise api_error(403, "forbidden")
-        where = "kind = 'onboarding' ORDER BY id DESC"
+        where = f"kind = '{scope}' ORDER BY id DESC"
     elif scope == "waiting":
         where = "can_decide ORDER BY submitted_at, id"
     else:
         where = "decided_by = $1 AND status <> 'waiting' ORDER BY decided_at DESC, id DESC"
     rows = await db.fetch(f"SELECT * FROM ({LISTING}) w WHERE {where} LIMIT 200", user.id)
-    return [_shown(r, user) for r in rows]
+    return [
+        _shown(r, user) for r in rows if scope != "offboarding" or _manages(user, r)
+    ]
 
 
 @router.get("/workflows/summary")
@@ -173,7 +199,9 @@ async def get_workflow(workflow_id: int, user: CurrentUser, db: Db) -> dict:
             workflow_id,
         )]
     data = workflow["data"]
-    access = None
+    access = leaver = None
+    if workflow["kind"] == "offboarding":
+        leaver = await _leaver(db, data["user_id"])
     if workflow["kind"] == "access":
         # What the approver needs to know before opening the documents to someone.
         access = {
@@ -192,7 +220,7 @@ async def get_workflow(workflow_id: int, user: CurrentUser, db: Db) -> dict:
             ),
         }
     return {
-        **_shown(workflow, user), "steps": steps, "access": access,
+        **_shown(workflow, user), "steps": steps, "access": access, "leaver": leaver,
         "approvers": [r["full_name"] for r in await approvers(
             db, {**workflow, "submitted_by": workflow["submitted_by"] or user.id}
         )],
@@ -263,6 +291,101 @@ async def submit(workflow_id: int, user: HR, db: Db, ip: ClientIp) -> None:
         await audit.record(conn, "workflow.submit", actor=user, target=code(workflow_id), ip=ip)
 
 
+async def _leaver(db: Any, user_id: int) -> dict:
+    """What this person still holds, for the one who decides."""
+    return {
+        "role": await db.fetchval("SELECT role FROM users WHERE id = $1", user_id),
+        "approvals": await db.fetchval(
+            f"SELECT count(*) FROM ({LISTING}) w WHERE can_decide", user_id
+        ),
+        "tickets": await db.fetchval(
+            "SELECT count(*) FROM tickets WHERE assignee_id = $1 AND status <> 'done'", user_id
+        ),
+        "documents": [r["name"] for r in await db.fetch(
+            "SELECT d.name FROM document_grants g JOIN departments d ON d.id = g.owner_id"
+            " WHERE g.user_id = $1 AND g.expires_at > now() ORDER BY 1", user_id,
+        )],
+    }
+
+
+@router.get("/offboarding/people")
+async def list_people(user: HR, db: Db) -> list[dict]:
+    """Who can be chosen, with the equipment they asked for when they started."""
+    return [dict(r) for r in await db.fetch(
+        "SELECT u.id, u.full_name, d.name AS department, coalesce("
+        "  (SELECT w.data->'equipment' FROM workflow_steps s"
+        "   JOIN workflows w ON w.id = s.workflow_id WHERE s.action = 'create_account'"
+        "   AND (s.result->>'user_id')::int = u.id), '[]') AS equipment"
+        " FROM users u JOIN departments d ON d.id = u.department_id"
+        " WHERE u.is_active AND u.id <> $1 ORDER BY u.full_name, u.id",
+        user.id,
+    )]
+
+
+async def _check_leaving(conn: Any, user: User, workflow: Any) -> None:
+    if date.fromisoformat(workflow["data"]["leave_date"]) < today():
+        raise api_error(422, "date_passed")
+    if await is_last_admin(conn, workflow["data"]["user_id"]):
+        raise api_error(409, "last_admin")
+    if not await approvers(conn, {**workflow, "submitted_by": user.id}):
+        raise api_error(409, "no_approver")
+
+
+@router.post("/offboarding", status_code=201)
+async def create_offboarding(body: NewLeaving, user: HR, db: Db, ip: ClientIp) -> dict:
+    """Goes straight to the manager: there is nothing for the model to read here."""
+    if body.user_id == user.id:
+        raise api_error(403, "own_leaving")
+    try:
+        async with db.acquire() as conn, conn.transaction():
+            person = await conn.fetchrow(
+                "SELECT * FROM users WHERE id = $1 AND is_active", body.user_id
+            )
+            if not person:
+                raise api_error(422, "user_inactive")
+            workflow = await conn.fetchrow(
+                "INSERT INTO workflows (kind, department_id, created_by, data, status, version,"
+                " submitted_by, submitted_at, job_status) VALUES ('offboarding', $1, $2, $3,"
+                " 'waiting', 1, $2, now(), 'done') RETURNING *",
+                person["department_id"], user.id,
+                {**body.model_dump(mode="json"), "person": person["full_name"],
+                 "email": person["email"]},
+            )
+            await _check_leaving(conn, user, workflow)
+            await write_steps(conn, workflow, {})
+            await audit.record(
+                conn, "workflow.submit", actor=user, target=code(workflow["id"]), ip=ip,
+                kind="offboarding", leave_date=body.leave_date.isoformat(),
+            )
+    except asyncpg.UniqueViolationError:
+        raise api_error(409, "already_leaving") from None
+    return {"id": workflow["id"]}
+
+
+@router.put("/offboarding/{workflow_id}", status_code=204)
+async def update_offboarding(
+    workflow_id: int, body: Leaving, user: HR, db: Db, ip: ClientIp
+) -> None:
+    """A new date is a new request: the manager decides again, whatever was decided before."""
+    async with db.acquire() as conn, conn.transaction():
+        workflow = await _managed(conn, user, workflow_id, "waiting", "rejected", "scheduled")
+        if workflow["kind"] != "offboarding":
+            raise api_error(404, "not_found")
+        before = workflow["data"]["leave_date"]
+        workflow = await conn.fetchrow(
+            "UPDATE workflows SET data = $2, status = 'waiting', version = version + 1,"
+            " submitted_by = $3, submitted_at = now(), decided_by = NULL, decided_at = NULL,"
+            " note = NULL WHERE id = $1 RETURNING *",
+            workflow_id, {**workflow["data"], **body.model_dump(mode="json")}, user.id,
+        )
+        await _check_leaving(conn, user, workflow)
+        await write_steps(conn, workflow, {})
+        await audit.record(
+            conn, "workflow.change", actor=user, target=code(workflow_id), ip=ip,
+            before={"leave_date": before}, after={"leave_date": body.leave_date.isoformat()},
+        )
+
+
 @router.post("/tickets/{ticket_id}/access", status_code=201)
 async def request_access(
     ticket_id: int, body: AccessRequest, user: Agent, db: Db, ip: ClientIp
@@ -322,11 +445,16 @@ async def decide(
             raise api_error(403, "forbidden")
         if not body.approve and not body.note:
             raise api_error(422, "reason_required")
+        later = (
+            workflow["kind"] == "offboarding"
+            and date.fromisoformat(workflow["data"]["leave_date"]) > today()
+        )
+        status = "rejected" if not body.approve else "scheduled" if later else "running"
         await conn.execute(
             "UPDATE workflows SET status = $2, decided_by = $3, decided_at = now(), note = $4,"
             " job_status = $5, job_attempts = 0, job_error = NULL WHERE id = $1",
-            workflow_id, "running" if body.approve else "rejected", user.id, body.note or None,
-            "queued" if body.approve else "done",
+            workflow_id, status, user.id, body.note or None,
+            "queued" if status == "running" else "done",
         )
         if not body.approve and workflow["ticket_id"]:
             await conn.execute(
@@ -409,7 +537,10 @@ async def _continue(
 async def stop(workflow_id: int, user: CurrentUser, db: Db, ip: ClientIp) -> None:
     """Steps that are done stay done; the rest never runs."""
     async with db.acquire() as conn, conn.transaction():
-        await _managed(conn, user, workflow_id, *OPEN)
+        workflow = await _managed(conn, user, workflow_id, *OPEN)
+        if workflow["kind"] == "offboarding" and workflow["steps_finished"]:
+            # The account is locked already. What is left has to be done, not forgotten.
+            raise api_error(409, "already_left")
         await conn.execute(
             "UPDATE workflows SET status = 'stopped', finished_at = now(), job_status = 'done'"
             " WHERE id = $1", workflow_id,

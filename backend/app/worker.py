@@ -131,6 +131,13 @@ async def run_jobs(db: Any, gateway: Gateway, *tables: str) -> None:
             await asyncio.sleep(1)
 
 
+async def run_workflows(db: Any, gateway: Gateway) -> None:
+    while True:
+        await automation.wake(db)
+        if not await jobs.run_next(db, gateway, "workflows", JOBS["workflows"]):
+            await asyncio.sleep(1)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -151,7 +158,7 @@ async def main() -> None:
             group.create_task(index_documents(db, gateway))
             group.create_task(run_jobs(db, gateway, "tickets", "invoices"))
             group.create_task(run_jobs(db, gateway, "sheets"))
-            group.create_task(run_jobs(db, gateway, "workflows"))
+            group.create_task(run_workflows(db, gateway))
 
 
 if __name__ == "__main__":

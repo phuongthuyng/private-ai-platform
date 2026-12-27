@@ -8,7 +8,7 @@ import asyncpg
 import httpx
 import pytest
 
-from app import jobs, worker
+from app import automation, jobs, worker
 from app.config import settings
 from app.main import create_app
 from app.security import hash_password
@@ -169,6 +169,24 @@ async def apps(db, people):
 @pytest.fixture
 async def departments(db, people) -> dict[str, int]:
     return {r["name"]: r["id"] for r in await db.fetch("SELECT id, name FROM departments")}
+
+
+@pytest.fixture
+async def office(db, people, departments, password_hash, monkeypatch) -> dict[str, int]:
+    """HR runs onboarding, IT the helpdesk; Sales has a manager. Returns department ids."""
+    monkeypatch.setattr(automation, "RETRY_SECONDS", 0)
+    await db.execute(
+        "INSERT INTO department_apps VALUES ($1, 'onboarding'), ($2, 'helpdesk')",
+        departments["HR"], departments["IT"],
+    )
+    await db.execute(
+        "INSERT INTO users"
+        " (email, full_name, password_hash, role, department_id, must_change_password)"
+        " VALUES ('boss@test.vn', 'boss', $1, 'dept_manager', $2, false),"
+        " ('agent@test.vn', 'agent', $1, 'user', $3, false)",
+        password_hash, departments["Sales"], departments["IT"],
+    )
+    return departments
 
 
 @pytest.fixture

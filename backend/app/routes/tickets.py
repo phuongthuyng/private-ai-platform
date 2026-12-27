@@ -149,6 +149,12 @@ async def update_ticket(
         agent = can_use(user, "helpdesk")
         if not agent and changes != {"status": "done"}:
             raise api_error(403, "forbidden")
+        if not agent and await conn.fetchval(
+            "SELECT 1 FROM workflow_steps WHERE action = 'return_equipment'"
+            " AND (result->>'ticket_id')::int = $1", ticket_id,
+        ):
+            # Closing it says that the equipment is back and the accounts are locked.
+            raise api_error(403, "helpdesk_confirms")
         if changes.get("assignee_id") and not await conn.fetchval(
             "SELECT 1 FROM users u JOIN department_apps a ON a.department_id = u.department_id"
             " WHERE u.id = $1 AND u.is_active AND a.app = 'helpdesk'",
