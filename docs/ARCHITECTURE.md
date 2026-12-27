@@ -123,12 +123,13 @@ Model không tự cộng số vì LLM có thể tính sai mà câu trả lời v
 
 ## 6. Tự động hóa có người duyệt
 
-AI chỉ đề xuất. Người phụ trách kiểm tra, trưởng phòng duyệt, rồi code mới thực hiện. Có hai quy trình, chạy trên cùng một bộ máy:
+AI chỉ đề xuất. Người phụ trách kiểm tra, trưởng phòng duyệt, rồi code mới thực hiện. Có ba quy trình, chạy trên cùng một bộ máy:
 
 | Quy trình | Người gửi | Người duyệt | Các bước |
 |---|---|---|---|
 | Nhân viên mới | Phòng Nhân sự | Trưởng phòng nhận người | Tạo tài khoản, xin quyền đọc tài liệu phòng khác, gửi yêu cầu cho IT, soạn thư chào mừng |
-| Cấp quyền đọc tài liệu | Bộ phận IT, hoặc một bước của quy trình trên | Trưởng phòng giữ tài liệu | Cấp quyền cho một người, có thời hạn; trả lời và đóng yêu cầu IT |
+| Nhân viên nghỉ việc (không dùng AI) | Phòng Nhân sự | Trưởng phòng của người nghỉ | Đến ngày nghỉ: khóa tài khoản, gỡ quyền cấp riêng, gửi yêu cầu thu hồi cho IT, chuyển việc đang chờ, chờ IT xác nhận |
+| Cấp quyền đọc tài liệu | Bộ phận IT, hoặc một bước của quy trình nhân viên mới | Trưởng phòng giữ tài liệu | Cấp quyền cho một người, có thời hạn; trả lời và đóng yêu cầu IT |
 
 **Tool calling.** Model đọc ghi chú của Nhân sự hoặc yêu cầu IT rồi gọi công cụ như `prepare_equipment`, `request_documents`. Lời gọi không thực hiện gì, chỉ trở thành đề xuất. Code bỏ những gì văn bản không nêu: thiết bị có từ không nằm trong ghi chú, phòng ban không được nhắc tên, công cụ không có trong danh sách. Mỗi lần chỉ đưa một công cụ, vì khi có hai công cụ model nhỏ thường gọi một và quên cái còn lại. Thử 10 câu với `qwen3:1.7b`, model đúng 8 câu, sót một thiết bị và đề xuất thừa một phòng ban. Vì vậy Nhân sự phải kiểm tra danh sách trước khi gửi duyệt.
 
@@ -140,7 +141,16 @@ AI chỉ đề xuất. Người phụ trách kiểm tra, trưởng phòng duyệ
 
 **Khi một bước lỗi.** Model không trả lời thì thử lại tối đa 3 lần. Lỗi khác dừng ngay. Các bước sau chờ đến khi người phụ trách sửa rồi thử lại, bỏ qua kèm lý do, hoặc dừng quy trình. Sau khi duyệt chỉ sửa được email của tài khoản; nhật ký ghi cả email cũ và mới.
 
-**Giới hạn.** Tài khoản được tạo trong nền tảng này, chưa phải trong Active Directory; việc đó thuộc giai đoạn 7. Hệ thống chưa có máy chủ email nên Nhân sự tự gửi thư chào mừng. Mật khẩu ban đầu không ai biết, IT cấp mật khẩu tạm khi bàn giao máy.
+**Nhân viên nghỉ việc.** Quy trình đã duyệt nằm ở trạng thái chờ đến ngày; worker chuyển sang chạy khi ngày nghỉ bắt đầu theo múi giờ của công ty.
+
+- Khóa tài khoản đứng đầu, để lỗi ở bước sau không làm người đã nghỉ còn vào được hệ thống.
+- Đổi ngày là một yêu cầu mới và phải duyệt lại. Hủy được cho đến khi tài khoản bị khóa.
+- Quản trị viên cuối cùng không bị khóa. Hệ thống kiểm tra lúc gửi và kiểm tra lại lúc chạy.
+- Yêu cầu đang chờ người nghỉ duyệt chuyển cho trưởng phòng khác hoặc quản trị viên. Không còn ai duyệt được thì quy trình báo lỗi và chờ bổ sung người.
+- Không bỏ qua được bước nào. Chỉ bộ phận IT đóng được yêu cầu thu hồi, và quy trình chỉ kết thúc sau đó.
+- Lý do nghỉ chỉ phòng Nhân sự và người duyệt đọc được, không ghi vào yêu cầu IT hay nhật ký.
+
+**Giới hạn.** Email và VPN do IT khóa tay theo yêu cầu thu hồi. Tài khoản được tạo trong nền tảng này, chưa phải trong Active Directory; việc đó thuộc giai đoạn 7. Hệ thống chưa có máy chủ email nên Nhân sự tự gửi thư chào mừng. Mật khẩu ban đầu không ai biết, IT cấp mật khẩu tạm khi bàn giao máy.
 
 ## 7. Bảo mật
 

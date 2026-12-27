@@ -29,12 +29,13 @@ Dự án mô phỏng việc bộ phận IT của một công ty 200 nhân viên 
 - Đọc hóa đơn PDF, ảnh chụp: đối chiếu số tiền, người duyệt xác nhận, xuất Excel
 - Báo cáo từ file Excel, CSV: code tính số, AI viết tóm tắt, dòng lỗi được liệt kê kèm lý do
 - Quy trình nhân viên mới: AI đọc ghi chú và đề xuất việc cần làm, trưởng phòng duyệt, hệ thống chạy từng bước; bước lỗi sửa rồi chạy tiếp, bước đã xong không lặp lại
+- Quy trình nhân viên nghỉ việc: trưởng phòng duyệt, đến ngày thì khóa tài khoản, gỡ quyền, chuyển việc đang chờ và báo IT thu hồi; chỉ kết thúc khi IT xác nhận
 - Cấp quyền đọc tài liệu cho từng người, có thời hạn, do trưởng phòng giữ tài liệu duyệt
 - API chat streaming (SSE), health check từng thành phần
 - Test tự động chạy trên PostgreSQL thật
 - Backend, worker, model và cơ sở dữ liệu nằm trong mạng không có đường ra internet, có script kiểm tra
 
-Tiếp theo: giám sát, cảnh báo và CI/CD (giai đoạn 6).
+Tiếp theo: giám sát, cảnh báo, CI/CD và thông báo tự động bằng n8n (giai đoạn 6).
 
 | Trò chuyện | Quản trị |
 |---|---|
@@ -49,6 +50,10 @@ Tiếp theo: giám sát, cảnh báo và CI/CD (giai đoạn 6).
 | Quy trình nhân viên mới | Phê duyệt |
 |---|---|
 | ![Quy trình dừng ở bước lỗi, chờ sửa](docs/images/onboarding.jpg) | ![Trưởng phòng xem việc sẽ chạy trước khi duyệt](docs/images/approval.jpg) |
+
+| Quy trình nghỉ việc | Duyệt nghỉ việc |
+|---|---|
+| ![Quy trình đã duyệt, chờ đến ngày nghỉ](docs/images/offboarding.jpg) | ![Trưởng phòng xem việc sẽ chạy vào ngày nghỉ](docs/images/offboarding-approval.jpg) |
 
 ## Cách chạy
 

@@ -83,6 +83,7 @@ Khác với thiết kế:
 | Màn hình | Đường dẫn | API | Bảng dữ liệu | Quyền | Test |
 |---|---|---|---|---|---|
 | 19 Nhân viên mới | `/onboarding`, `/onboarding/view?id={id}` | `POST /api/onboarding`, `PUT /api/onboarding/{id}`, `POST /api/onboarding/{id}/submit`, `GET /api/workflows?scope=onboarding`, `GET /api/workflows/{id}`, `POST /api/workflows/{id}/retry`, `/skip`, `/stop` | `workflows`, `workflow_steps` | Phòng có ứng dụng `onboarding` | `test_workflows.py`, `workflows.test.ts` |
+| 35, 36, 37 Nhân viên nghỉ việc | `/offboarding`, `/offboarding/view?id={id}` | `GET /api/offboarding/people`, `POST /api/offboarding`, `PUT /api/offboarding/{id}`, `GET /api/workflows?scope=offboarding`, `GET /api/workflows/{id}`, `POST /api/workflows/{id}/retry`, `/stop` | `workflows`, `workflow_steps` | Phòng có ứng dụng `onboarding`, trừ quy trình của chính mình | `test_offboarding.py`, `offboarding.test.tsx` |
 | 18, M4 Phê duyệt | `/approvals` | `GET /api/workflows?scope=waiting`, `?scope=decided`, `GET /api/workflows/summary`, `POST /api/workflows/{id}/decision` | `workflows`, `workflow_steps` | Trưởng phòng được hỏi, trừ người gửi và người nhận quyền; không có ai thì `admin` | `test_workflows.py`, `approvals.test.tsx` |
 | Quyền đang cấp | `/approvals` | `GET /api/grants`, `DELETE /api/grants/{id}` | `document_grants` | `dept_manager` của phòng giữ tài liệu, `admin` | `test_workflows.py` |
 | Đề nghị cấp quyền | `/support/view?id={id}` | `GET`, `POST /api/tickets/{id}/access` | `workflows` | Phòng `helpdesk`, trừ yêu cầu do chính mình gửi | `test_workflows.py` |
