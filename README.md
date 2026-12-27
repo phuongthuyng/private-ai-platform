@@ -28,11 +28,13 @@ Dự án mô phỏng việc bộ phận IT của một công ty 200 nhân viên 
 - Hỗ trợ IT: gửi yêu cầu, hàng đợi có hạn xử lý theo giờ làm việc, AI gợi ý phân loại và soạn bản nháp
 - Đọc hóa đơn PDF, ảnh chụp: đối chiếu số tiền, người duyệt xác nhận, xuất Excel
 - Báo cáo từ file Excel, CSV: code tính số, AI viết tóm tắt, dòng lỗi được liệt kê kèm lý do
+- Quy trình nhân viên mới: AI đọc ghi chú và đề xuất việc cần làm, trưởng phòng duyệt, hệ thống chạy từng bước; bước lỗi sửa rồi chạy tiếp, bước đã xong không lặp lại
+- Cấp quyền đọc tài liệu cho từng người, có thời hạn, do trưởng phòng giữ tài liệu duyệt
 - API chat streaming (SSE), health check từng thành phần
 - Test tự động chạy trên PostgreSQL thật
 - Backend, worker, model và cơ sở dữ liệu nằm trong mạng không có đường ra internet, có script kiểm tra
 
-Tiếp theo: quy trình tự động có người duyệt (giai đoạn 5).
+Tiếp theo: giám sát, cảnh báo và CI/CD (giai đoạn 6).
 
 | Trò chuyện | Quản trị |
 |---|---|
@@ -43,6 +45,10 @@ Tiếp theo: quy trình tự động có người duyệt (giai đoạn 5).
 |---|---|
 | ![Kiểm tra hóa đơn cạnh ảnh gốc](docs/images/invoice.jpg) | ![Yêu cầu hỗ trợ với gợi ý và bản nháp của AI](docs/images/ticket.jpg) |
 | ![Báo cáo chi phí theo nhóm](docs/images/report.jpg) | ![Trợ lý IT hướng dẫn từng bước](docs/images/support.jpg) |
+
+| Quy trình nhân viên mới | Phê duyệt |
+|---|---|
+| ![Quy trình dừng ở bước lỗi, chờ sửa](docs/images/onboarding.jpg) | ![Trưởng phòng xem việc sẽ chạy trước khi duyệt](docs/images/approval.jpg) |
 
 ## Cách chạy
 

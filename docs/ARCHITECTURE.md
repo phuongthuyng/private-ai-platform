@@ -123,7 +123,24 @@ Model không tự cộng số vì LLM có thể tính sai mà câu trả lời v
 
 ## 6. Tự động hóa có người duyệt
 
-AI chỉ đề xuất hành động; Backend kiểm tra quyền và chờ người có thẩm quyền duyệt rồi mới thực hiện. Ví dụ quy trình nhân viên mới: Nhân sự nhập thông tin, AI soạn danh sách việc (tạo tài khoản, cấp máy, gửi tài liệu), trưởng phòng duyệt, hệ thống thực hiện và ghi nhật ký. Khi một bước lỗi, các bước sau dừng lại. Người phụ trách sửa thông tin rồi thử lại, hoặc bỏ qua kèm lý do; bước đã xong không chạy lại. Phần AI phân tích sự cố chỉ đọc log và số liệu, không có quyền chạy lệnh.
+AI chỉ đề xuất. Người phụ trách kiểm tra, trưởng phòng duyệt, rồi code mới thực hiện. Có hai quy trình, chạy trên cùng một bộ máy:
+
+| Quy trình | Người gửi | Người duyệt | Các bước |
+|---|---|---|---|
+| Nhân viên mới | Phòng Nhân sự | Trưởng phòng nhận người | Tạo tài khoản, xin quyền đọc tài liệu phòng khác, gửi yêu cầu cho IT, soạn thư chào mừng |
+| Cấp quyền đọc tài liệu | Bộ phận IT, hoặc một bước của quy trình trên | Trưởng phòng giữ tài liệu | Cấp quyền cho một người, có thời hạn; trả lời và đóng yêu cầu IT |
+
+**Tool calling.** Model đọc ghi chú của Nhân sự hoặc yêu cầu IT rồi gọi công cụ như `prepare_equipment`, `request_documents`. Lời gọi không thực hiện gì, chỉ trở thành đề xuất. Code bỏ những gì văn bản không nêu: thiết bị có từ không nằm trong ghi chú, phòng ban không được nhắc tên, công cụ không có trong danh sách. Mỗi lần chỉ đưa một công cụ, vì khi có hai công cụ model nhỏ thường gọi một và quên cái còn lại. Thử 10 câu với `qwen3:1.7b`, model đúng 8 câu, sót một thiết bị và đề xuất thừa một phòng ban. Vì vậy Nhân sự phải kiểm tra danh sách trước khi gửi duyệt.
+
+**Thư chào mừng.** Khi model viết cả thư, nó bỏ sót thông tin và có lần viết như thể nhân viên mới là người gửi. Vì vậy code điền ngày, vị trí, người quản lý và email; model chỉ viết một, hai câu chào. Câu có con số, lời hứa hoặc xưng "tôi" bị loại.
+
+**Không chạy khi chưa duyệt.** Ràng buộc trong cơ sở dữ liệu không cho quy trình sang trạng thái chạy khi thiếu người duyệt, và không cho người gửi tự duyệt. Người được cấp quyền cũng không duyệt được cho mình. Phòng không có trưởng phòng nào khác thì quản trị viên duyệt. Người duyệt gửi kèm số phiên bản đang xem, nên không thể duyệt nhầm bản đã sửa.
+
+**Không lặp lại bước đã xong.** Mỗi bước và trạng thái của bước đó được lưu trong cùng một giao dịch. Worker dừng đột ngột thì hoặc cả hai đã lưu, hoặc chưa có gì.
+
+**Khi một bước lỗi.** Model không trả lời thì thử lại tối đa 3 lần. Lỗi khác dừng ngay. Các bước sau chờ đến khi người phụ trách sửa rồi thử lại, bỏ qua kèm lý do, hoặc dừng quy trình. Sau khi duyệt chỉ sửa được email của tài khoản; nhật ký ghi cả email cũ và mới.
+
+**Giới hạn.** Tài khoản được tạo trong nền tảng này, chưa phải trong Active Directory; việc đó thuộc giai đoạn 7. Hệ thống chưa có máy chủ email nên Nhân sự tự gửi thư chào mừng. Mật khẩu ban đầu không ai biết, IT cấp mật khẩu tạm khi bàn giao máy.
 
 ## 7. Bảo mật
 
@@ -138,6 +155,7 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 - Cookie `HttpOnly`, `SameSite=Strict`; bật `Secure` khi có HTTPS (`COOKIE_SECURE`).
 - Sai mật khẩu 5 lần trong 15 phút thì chặn theo cặp email và địa chỉ IP. Nginx giới hạn thêm số lần đăng nhập.
 - Vai trò `admin`, `dept_manager`, `user`. Không thể khóa hoặc hạ quyền admin cuối cùng.
+- Quyền đọc tài liệu của phòng khác cấp cho cả phòng ở trang Quản trị, hoặc cho một người có thời hạn qua phê duyệt. Quyền hết hạn hoặc bị gỡ có hiệu lực ở yêu cầu kế tiếp.
 - Nhân viên nghỉ việc: khóa tài khoản, mọi phiên bị xóa ngay. Không xóa tài khoản để nhật ký vẫn truy được người thực hiện.
 
 **Giao diện web (đã có).**
@@ -158,7 +176,7 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 - Giới hạn số yêu cầu cùng lúc. Chờ quá 60 giây thì báo bận.
 - Ghi người dùng, phòng ban, model, số token, thời gian và kết quả vào `llm_requests`. Không lưu nội dung câu hỏi.
 
-**Lệnh đánh lừa trong tài liệu (đã có).** Đoạn trích được đánh dấu là dữ liệu và ký tự `<`, `>` bị thay thế để tài liệu không giả được phần hướng dẫn. Model nhỏ vẫn bị lừa ở một câu trong bộ đo ([EVALUATION.md](EVALUATION.md)), nên lớp bảo vệ chính là quyền: model chỉ nhận nội dung người hỏi vốn được đọc và không có công cụ nào để thực hiện hành động.
+**Lệnh đánh lừa trong tài liệu (đã có).** Đoạn trích được đánh dấu là dữ liệu và ký tự `<`, `>` bị thay thế để tài liệu không giả được phần hướng dẫn. Model nhỏ vẫn bị lừa ở một câu trong bộ đo ([EVALUATION.md](EVALUATION.md)), nên lớp bảo vệ chính là quyền: model chỉ nhận nội dung người hỏi vốn được đọc và khi trò chuyện không có công cụ nào. Ở mục 6 model có công cụ, nhưng lời gọi chỉ là đề xuất chờ người duyệt.
 
 **Theo lộ trình:**
 

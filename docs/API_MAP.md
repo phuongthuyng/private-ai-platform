@@ -74,6 +74,24 @@ Quyền dùng ứng dụng gán cho phòng ban (`department_apps`), không gắn
 Khác với thiết kế:
 
 - Hóa đơn không có phần trăm tin cậy cho từng trường, vì con số model tự chấm không đáng tin. Thay vào đó, code kiểm tra giá trị có xuất hiện trên hóa đơn không và tiền hàng cộng thuế có bằng tổng tiền không.
-- Hóa đơn được duyệt ngay trong ứng dụng. Quy trình phê duyệt nhiều bước thuộc giai đoạn 5.
+- Hóa đơn được duyệt ngay trong ứng dụng, không qua trang Phê duyệt.
 - Báo cáo bảng tính so với tháng liền trước trong cùng file, không so với ngân sách vì hệ thống chưa có dữ liệu ngân sách.
 - Nhận xét trong báo cáo do code lập. AI chỉ viết đoạn tóm tắt ngắn, câu nào không khớp với kết quả tính thì bị loại.
+
+## Giai đoạn 5: tự động hóa
+
+| Màn hình | Đường dẫn | API | Bảng dữ liệu | Quyền | Test |
+|---|---|---|---|---|---|
+| 19 Nhân viên mới | `/onboarding`, `/onboarding/view?id={id}` | `POST /api/onboarding`, `PUT /api/onboarding/{id}`, `POST /api/onboarding/{id}/submit`, `GET /api/workflows?scope=onboarding`, `GET /api/workflows/{id}`, `POST /api/workflows/{id}/retry`, `/skip`, `/stop` | `workflows`, `workflow_steps` | Phòng có ứng dụng `onboarding` | `test_workflows.py`, `workflows.test.ts` |
+| 18, M4 Phê duyệt | `/approvals` | `GET /api/workflows?scope=waiting`, `?scope=decided`, `GET /api/workflows/summary`, `POST /api/workflows/{id}/decision` | `workflows`, `workflow_steps` | Trưởng phòng được hỏi, trừ người gửi và người nhận quyền; không có ai thì `admin` | `test_workflows.py`, `approvals.test.tsx` |
+| Quyền đang cấp | `/approvals` | `GET /api/grants`, `DELETE /api/grants/{id}` | `document_grants` | `dept_manager` của phòng giữ tài liệu, `admin` | `test_workflows.py` |
+| Đề nghị cấp quyền | `/support/view?id={id}` | `GET`, `POST /api/tickets/{id}/access` | `workflows` | Phòng `helpdesk`, trừ yêu cầu do chính mình gửi | `test_workflows.py` |
+
+Người không liên quan nhận 404, không biết quy trình có tồn tại. `GET /api/me` trả thêm `document_grants` để hiện quyền đọc thêm ở trang hồ sơ.
+
+Khác với thiết kế:
+
+- Bước tạo tài khoản tạo tài khoản của nền tảng này, chưa tạo trong AD.
+- Nút "Hỏi thêm" được thay bằng từ chối kèm ghi chú. Nhân sự sửa rồi gửi lại, phiên bản tăng thêm một.
+- Nhân sự kiểm tra danh sách AI đề xuất trước khi gửi duyệt.
+- Có thêm mục xem và gỡ quyền đã cấp.
