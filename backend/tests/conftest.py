@@ -36,6 +36,7 @@ class FakeModelServer:
         self.gate: asyncio.Event | None = None
         self.tokens = ["Xin ", "chào"]
         # Answers to the next calls, in order; after that "tokens" again.
+        # A list is a list of tool calls: (name, arguments).
         self.replies: list[str | dict | list] = []
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -68,7 +69,12 @@ class FakeModelServer:
         tokens = self.tokens
         if self.replies:
             reply = self.replies.pop(0)
-            tokens = [reply if isinstance(reply, str) else json.dumps(reply)]
+            if isinstance(reply, list):
+                yield self._line({"message": {"content": "", "tool_calls": [
+                    {"function": {"name": name, "arguments": args}} for name, args in reply
+                ]}})
+            tokens = ["" if isinstance(reply, list) else
+                      reply if isinstance(reply, str) else json.dumps(reply)]
         first, *rest = tokens
         yield self._line({"message": {"content": first}})
         if self.gate:

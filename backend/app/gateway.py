@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Any, Literal
 
 import anyio
 import asyncpg
@@ -19,10 +19,10 @@ from .deps import User, api_error
 
 log = logging.getLogger(__name__)
 
-Purpose = Literal["chat", "documents", "helpdesk", "invoices", "sheets"]
-# Run by the worker, one per uploaded file or ticket: these count against the
+Purpose = Literal["chat", "documents", "helpdesk", "invoices", "sheets", "automation"]
+# Run by the worker, one per file, ticket or workflow: these count against the
 # department's tokens but not against a person's questions of the day.
-BACKGROUND = ["indexing", "helpdesk", "invoices"]
+BACKGROUND = ["indexing", "helpdesk", "invoices", "automation"]
 _QUOTA_LOCK = 7_301_002
 
 
@@ -90,9 +90,9 @@ class Gateway:
     async def stream(
         self, request_id: int, model: str, messages: list[dict],
         embedding_tokens: int = 0, temperature: float | None = None,
-        schema: dict | None = None,
+        schema: dict | None = None, tools: list[dict] | None = None,
     ) -> AsyncIterator[dict]:
-        """Yields {"token"}, {"status"}, {"error"} and a final {"done"} event."""
+        """Yields {"token"}, {"calls"}, {"status"}, {"error"} and a final {"done"} event."""
         started = time.monotonic()
         status, prompt_tokens, completion_tokens = "cancelled", 0, 0
         try:
@@ -110,7 +110,9 @@ class Gateway:
                 # Replaced by the real count at the end. Counted from here so that
                 # closing the page early does not make a request free.
                 prompt_tokens = sum(len(m["content"]) for m in messages) // 4
-                async for chunk in self._generate(model, messages, temperature, schema):
+                async for chunk in self._generate(model, messages, temperature, schema, tools):
+                    if calls := chunk.get("message", {}).get("tool_calls"):
+                        yield {"calls": calls}
                     if token := chunk.get("message", {}).get("content"):
                         completion_tokens += 1
                         yield {"token": token}
@@ -148,17 +150,36 @@ class Gateway:
         schema: dict | None = None, embedding_tokens: int = 0,
     ) -> str:
         """The whole answer at once. With a schema it is JSON of that shape."""
+        text, _ = await self._collect(user, purpose, messages, embedding_tokens, schema=schema)
+        return text
+
+    async def call_tools(
+        self, user: User, purpose: Purpose, messages: list[dict], tools: list[dict]
+    ) -> list[tuple[str, dict]]:
+        """The tools the model asks for, as name and arguments. Neither is checked here."""
+        _, calls = await self._collect(user, purpose, messages, tools=tools)
+        functions = [c.get("function") or {} for c in calls]
+        return [
+            (f["name"], f["arguments"]) for f in functions
+            if isinstance(f.get("name"), str) and isinstance(f.get("arguments"), dict)
+        ]
+
+    async def _collect(
+        self, user: User, purpose: Purpose, messages: list[dict], embedding_tokens: int = 0,
+        **options: Any,
+    ) -> tuple[str, list[dict]]:
         request_id, model = await self.reserve(user, purpose)
-        text = ""
+        text, calls = "", []
         async for event in self.stream(
-            request_id, model, messages, embedding_tokens, temperature=0, schema=schema
+            request_id, model, messages, embedding_tokens, temperature=0, **options
         ):
             text += event.get("token", "")
+            calls += event.get("calls", [])
             if error := event.get("error"):
                 raise ModelError(error)
             if event.get("truncated"):
                 raise ModelError("answer_too_long")
-        return text
+        return text, calls
 
     async def finish(
         self, request_id: int, status: str, prompt_tokens: int = 0,
@@ -195,7 +216,8 @@ class Gateway:
         return vectors
 
     async def _generate(
-        self, model: str, messages: list[dict], temperature: float | None, schema: dict | None
+        self, model: str, messages: list[dict], temperature: float | None,
+        schema: dict | None, tools: list[dict] | None,
     ) -> AsyncIterator[dict]:
         payload = {
             "model": model,
@@ -204,6 +226,7 @@ class Gateway:
             # Hidden reasoning is slow and would use up the answer's token limit.
             "think": False,
             **({"format": schema} if schema else {}),
+            **({"tools": tools} if tools else {}),
             "options": {
                 "num_ctx": self._settings.model_context,
                 "num_predict": self._settings.max_output_tokens,
