@@ -374,13 +374,31 @@ export interface AccessRequest {
   reason: string;
 }
 
+export interface Leaving {
+  user_id: number;
+  person: string;
+  email: string;
+  leave_date: string;
+  reason: string;
+  equipment: string[];
+}
+
 type WorkflowKind =
   | { kind: "onboarding"; data: NewEmployee }
+  | { kind: "offboarding"; data: Leaving }
   | { kind: "access"; data: AccessRequest };
 
 export type Workflow = WorkflowKind & {
   id: number;
-  status: "draft" | "waiting" | "rejected" | "running" | "failed" | "done" | "stopped";
+  status:
+    | "draft"
+    | "waiting"
+    | "rejected"
+    | "scheduled"
+    | "running"
+    | "failed"
+    | "done"
+    | "stopped";
   version: number;
   department_id: number;
   department: string;
@@ -410,7 +428,10 @@ type StepKind =
   | { action: "create_ticket"; args: { equipment: string[] } }
   | { action: "draft_welcome"; args: object }
   | { action: "grant_documents"; args: Omit<AccessRequest, "reason"> }
-  | { action: "answer_ticket"; args: { ticket_id: number } };
+  | { action: "answer_ticket"; args: { ticket_id: number } }
+  | { action: "lock_account"; args: { email: string } }
+  | { action: "return_equipment"; args: { equipment: string[] } }
+  | { action: "revoke_access" | "hand_over" | "confirm_return"; args: object };
 
 export type WorkflowStep = StepKind & {
   id: number;
@@ -423,6 +444,9 @@ export type WorkflowStep = StepKind & {
     ticket_id?: number;
     expires_at?: string;
     text?: string;
+    departments?: string[];
+    approvers?: string[];
+    tickets?: number;
   };
   skip_reason: string | null;
   finished_at: string | null;
@@ -437,6 +461,13 @@ export type WorkflowDetail = Workflow & {
     person_department: string;
     documents: Partial<Record<Confidentiality, number>>;
     expires_at: string | null;
+  } | null;
+  /** What someone who leaves still holds. */
+  leaver: {
+    role: Role;
+    approvals: number;
+    tickets: number;
+    documents: string[];
   } | null;
 };
 

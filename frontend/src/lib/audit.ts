@@ -1,5 +1,5 @@
 import { fileError } from "./errors";
-import { APPS, CONFIDENTIALITY, ROLES } from "./format";
+import { APPS, CONFIDENTIALITY, day, ROLES } from "./format";
 import { CATEGORIES, PRIORITIES, TICKET_STATUS } from "./tickets";
 import type { AuditEntry } from "./types";
 
@@ -42,6 +42,7 @@ const ACTIONS: Record<string, string> = {
   "user.reset_password": "Cấp lại mật khẩu",
   "user.update": "Sửa người dùng",
   "workflow.approve": "Duyệt yêu cầu",
+  "workflow.change": "Đổi yêu cầu, gửi duyệt lại",
   "workflow.create": "Tạo quy trình",
   "workflow.reject": "Từ chối yêu cầu",
   "workflow.retry": "Chạy lại bước lỗi",
@@ -61,6 +62,7 @@ const FIELDS: Record<string, string> = {
   department_id: "phòng ban số",
   full_name: "họ tên",
   is_active: "đang hoạt động",
+  leave_date: "ngày nghỉ việc",
   monthly_token_quota: "token mỗi tháng",
   name: "tên",
   priority: "ưu tiên",
@@ -73,11 +75,16 @@ const UNSET = new Set(["assignee_id", "category", "priority"]);
 
 const STEPS: Record<string, string> = {
   answer_ticket: "trả lời yêu cầu IT",
+  confirm_return: "IT xác nhận đã thu hồi",
   create_account: "tạo tài khoản",
   create_ticket: "gửi yêu cầu cho IT",
   draft_welcome: "soạn thư chào mừng",
   grant_documents: "cấp quyền đọc tài liệu",
+  hand_over: "chuyển việc đang chờ",
+  lock_account: "khóa tài khoản",
   request_documents: "xin quyền đọc tài liệu",
+  return_equipment: "gửi yêu cầu thu hồi cho IT",
+  revoke_access: "gỡ quyền cấp riêng",
 };
 
 const REASONS: Record<string, string> = {
@@ -153,5 +160,6 @@ function show(value: unknown): string {
   if (typeof value === "boolean") return value ? "có" : "không";
   if (Array.isArray(value)) return value.length ? `phòng số ${value.join(", ")}` : "không có";
   const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return day(text);
   return { ...ROLES, ...CONFIDENTIALITY, ...APPS, ...CATEGORIES, ...PRIORITIES, ...STATUSES }[text] ?? text;
 }

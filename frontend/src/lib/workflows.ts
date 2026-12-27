@@ -1,7 +1,7 @@
 import type { Tone } from "@/components/ui";
 import { dateTime, day } from "./format";
 import { ticketCode } from "./tickets";
-import type { Workflow, WorkflowDetail, WorkflowStep } from "./types";
+import type { Leaving, Workflow, WorkflowDetail, WorkflowStep } from "./types";
 
 export const workflowCode = (id: number) => `WF-${String(id).padStart(4, "0")}`;
 
@@ -9,6 +9,7 @@ export const WORKFLOW_STATUS: Record<Workflow["status"], { label: string; tone: 
   draft: { label: "Chưa gửi duyệt", tone: "neutral" },
   waiting: { label: "Chờ duyệt", tone: "warning" },
   rejected: { label: "Bị từ chối", tone: "danger" },
+  scheduled: { label: "Chờ đến ngày", tone: "info" },
   running: { label: "Đang chạy", tone: "info" },
   failed: { label: "Bị lỗi", tone: "danger" },
   done: { label: "Đã xong", tone: "success" },
@@ -20,17 +21,27 @@ export const isPlanning = (w: Workflow) =>
 
 /** Something the worker is busy with, so the page should look again soon. */
 export const isMoving = (w: Workflow) =>
-  isPlanning(w) || (w.status === "running" && w.job_status !== "failed");
+  isPlanning(w) ||
+  (w.status === "running" && (w.job_status === "queued" || w.job_status === "processing"));
 
-export const workflowTitle = (w: Workflow) =>
-  w.kind === "onboarding"
-    ? `Nhận việc: ${w.data.full_name}`
-    : `Cấp quyền đọc tài liệu ${w.data.department}`;
+/** Today by the clock of the person looking, in the form of a date field. */
+export const todayValue = () => new Date().toLocaleDateString("sv-SE");
 
-export const workflowNote = (w: Workflow) =>
-  w.kind === "onboarding"
-    ? `${w.data.position} · bắt đầu ${day(w.data.start_date)}`
-    : `Cho ${w.data.person}${w.ticket_id ? ` · từ ${ticketCode(w.ticket_id)}` : ""}`;
+/** The day has come, but nobody has approved: the account still works. */
+export const isOverdue = (w: Pick<Workflow, "status"> & { data: Leaving }) =>
+  (w.status === "waiting" || w.status === "rejected") && w.data.leave_date <= todayValue();
+
+export function workflowTitle(w: Workflow): string {
+  if (w.kind === "onboarding") return `Nhận việc: ${w.data.full_name}`;
+  if (w.kind === "offboarding") return `Nghỉ việc: ${w.data.person}`;
+  return `Cấp quyền đọc tài liệu ${w.data.department}`;
+}
+
+export function workflowNote(w: Workflow): string {
+  if (w.kind === "onboarding") return `${w.data.position} · bắt đầu ${day(w.data.start_date)}`;
+  if (w.kind === "offboarding") return `${w.department} · nghỉ từ ${day(w.data.leave_date)}`;
+  return `Cho ${w.data.person}${w.ticket_id ? ` · từ ${ticketCode(w.ticket_id)}` : ""}`;
+}
 
 /** Short name, for the list of steps. */
 export function stepTitle(step: WorkflowStep): string {
@@ -47,6 +58,16 @@ export function stepTitle(step: WorkflowStep): string {
       return `Cấp quyền đọc tài liệu ${step.args.department}`;
     case "answer_ticket":
       return `Trả lời yêu cầu ${ticketCode(step.args.ticket_id)}`;
+    case "lock_account":
+      return "Khóa tài khoản";
+    case "revoke_access":
+      return "Gỡ quyền cấp riêng";
+    case "return_equipment":
+      return "Gửi yêu cầu thu hồi cho IT";
+    case "hand_over":
+      return "Chuyển việc đang chờ";
+    case "confirm_return":
+      return "IT xác nhận đã thu hồi";
   }
 }
 
@@ -67,6 +88,16 @@ export function stepEffect(step: WorkflowStep): string {
       return `Cho ${step.args.person} đọc tài liệu ${step.args.department} trong ${step.args.days} ngày`;
     case "answer_ticket":
       return `Trả lời người gửi và đóng yêu cầu ${ticketCode(step.args.ticket_id)}`;
+    case "lock_account":
+      return `Khóa tài khoản ${step.args.email} và đăng xuất khỏi mọi thiết bị`;
+    case "revoke_access":
+      return "Gỡ quyền đọc tài liệu cấp riêng, hủy yêu cầu xin quyền còn mở";
+    case "return_equipment":
+      return `Gửi yêu cầu cho IT: thu hồi ${step.args.equipment.join(", ") || "thiết bị"}, khóa email và VPN`;
+    case "hand_over":
+      return "Chuyển yêu cầu chờ duyệt cho người duyệt khác, trả yêu cầu hỗ trợ về hàng đợi";
+    case "confirm_return":
+      return "Chỉ kết thúc khi IT đóng yêu cầu thu hồi";
   }
 }
 
@@ -83,11 +114,27 @@ export function stepResult(step: WorkflowStep): string {
       }`;
     case "create_ticket":
     case "answer_ticket":
+    case "return_equipment":
       return `Yêu cầu ${ticketCode(result.ticket_id!)}`;
     case "draft_welcome":
       return "Đã có bản nháp";
     case "grant_documents":
       return `Đến ${dateTime(result.expires_at!)}`;
+    case "lock_account":
+      return `${step.args.email} đã khóa và đăng xuất khỏi mọi thiết bị`;
+    case "revoke_access":
+      return result.departments?.length
+        ? `Đã gỡ tài liệu ${result.departments.join(", ")}`
+        : "Không có quyền nào cấp riêng";
+    case "hand_over": {
+      const moved = [
+        result.approvers?.length && `Yêu cầu chờ duyệt chuyển cho ${result.approvers.join(", ")}`,
+        result.tickets && `${result.tickets} yêu cầu hỗ trợ về hàng đợi`,
+      ].filter(Boolean);
+      return moved.join(". ") || "Không có việc nào đang chờ người này";
+    }
+    case "confirm_return":
+      return `IT đã đóng ${ticketCode(result.ticket_id!)}`;
   }
 }
 

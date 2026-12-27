@@ -27,7 +27,7 @@ export const APPS: Record<App, string> = {
   helpdesk: "Xử lý yêu cầu hỗ trợ IT",
   invoices: "Trích xuất hóa đơn",
   sheets: "Phân tích bảng tính",
-  onboarding: "Quy trình nhân viên mới",
+  onboarding: "Quy trình nhận việc, nghỉ việc",
 };
 
 const NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });

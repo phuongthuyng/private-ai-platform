@@ -45,6 +45,12 @@ const MESSAGES: Record<string, string> = {
   reason_required: "Cần ghi lý do khi từ chối.",
   already_requested: "Yêu cầu này đã có một đề nghị cấp quyền đang mở.",
   own_request: "Đây là yêu cầu của bạn. Người khác trong bộ phận hỗ trợ cần kiểm tra và gửi.",
+  own_leaving: "Người khác trong phòng Nhân sự cần lập quy trình nghỉ việc của bạn.",
+  already_leaving: "Người này đã có một quy trình nghỉ việc đang mở.",
+  already_left: "Tài khoản đã khóa nên không hủy được nữa. IT cần làm xong phần còn lại.",
+  date_passed: "Ngày nghỉ việc không được ở trong quá khứ.",
+  user_inactive: "Tài khoản này đã bị khóa.",
+  helpdesk_confirms: "IT đóng yêu cầu này sau khi thu hồi xong.",
   too_many_requests: "Thao tác quá nhanh. Hãy đợi vài giây rồi thử lại.",
   invalid_input: "Thông tin nhập chưa hợp lệ. Hãy kiểm tra lại.",
   network: "Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.",
@@ -99,6 +105,9 @@ const FILE_ERRORS: Record<string, string> = {
   no_account: "Chưa có tài khoản để cấp quyền",
   no_approver: "Phòng này chưa có trưởng phòng để duyệt",
   user_inactive: "Tài khoản của người nhận quyền đã bị khóa",
+  last_admin: "Đây là quản trị viên cuối cùng. Hãy thêm một quản trị viên khác rồi thử lại",
+  no_approver_left:
+    "Có yêu cầu đang chờ mà không còn ai duyệt được. Hãy thêm trưởng phòng hoặc quản trị viên rồi thử lại",
   internal_error: "Lỗi xử lý, xem nhật ký của worker",
 };
 

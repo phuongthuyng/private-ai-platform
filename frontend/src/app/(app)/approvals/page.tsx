@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Circle, FileText, UserPlus, X } from "lucide-react";
+import { ArrowLeft, Check, Circle, FileText, UserMinus, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -20,12 +20,14 @@ import {
 } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { fileError } from "@/lib/errors";
+import { leaverFacts } from "@/components/leaving";
 import { ago, CONFIDENTIALITY, dateTime, day } from "@/lib/format";
 import type { Confidentiality, Grant, Workflow, WorkflowDetail, WorkflowStep } from "@/lib/types";
 import {
   isMoving,
   stepEffect,
   stepResult,
+  todayValue,
   WORKFLOW_STATUS,
   workflowNote,
   workflowTitle,
@@ -33,6 +35,7 @@ import {
 
 const POLL_MS = 20_000;
 const POLL_FAST_MS = 3_000;
+const ICONS = { onboarding: UserPlus, offboarding: UserMinus, access: FileText };
 type Tab = "waiting" | "decided" | "grants";
 
 export default function ApprovalsPage() {
@@ -83,7 +86,7 @@ function Requests({
     return (
       <div className="p-4 sm:p-8">
         <Empty title={tab === "waiting" ? "Không có việc nào chờ duyệt" : "Chưa có quyết định nào"}>
-          Yêu cầu nhận việc và xin đọc tài liệu của phòng sẽ hiện ở đây.
+          Yêu cầu nhận việc, nghỉ việc và xin đọc tài liệu của phòng sẽ hiện ở đây.
         </Empty>
       </div>
     );
@@ -122,7 +125,7 @@ function Item({
   active: boolean;
   waiting: boolean;
 }) {
-  const Icon = w.kind === "onboarding" ? UserPlus : FileText;
+  const Icon = ICONS[w.kind];
   return (
     <Link
       href={`/approvals?id=${w.id}`}
@@ -185,7 +188,7 @@ function Request({ id, onDecided }: { id: number; onDecided: () => void }) {
           </div>
           <Card className="space-y-3">
             <h2 className="font-sans text-base font-semibold tracking-normal">
-              {w.status === "waiting" ? "Nếu duyệt, hệ thống sẽ làm" : "Các bước"}
+              {w.status === "waiting" ? effectTitle(w) : "Các bước"}
             </h2>
             <ul className="space-y-2.5">
               {w.steps.map((step) => (
@@ -238,6 +241,11 @@ function Request({ id, onDecided }: { id: number; onDecided: () => void }) {
   );
 }
 
+const effectTitle = (w: Workflow) =>
+  w.kind === "offboarding" && w.data.leave_date > todayValue()
+    ? `Nếu duyệt, đến ${day(w.data.leave_date)} hệ thống sẽ làm`
+    : "Nếu duyệt, hệ thống sẽ làm ngay";
+
 function StepMark({ status }: { status: WorkflowStep["status"] }) {
   const [Icon, color] = {
     done: [Check, "text-brand"] as const,
@@ -258,6 +266,19 @@ function Basis({ workflow: w }: { workflow: WorkflowDetail }) {
           ["Ngày bắt đầu", day(w.data.start_date)],
           ["Loại hợp đồng", w.data.contract],
           ["Ghi chú", w.data.note || "–"],
+        ]}
+      />
+    );
+  }
+  if (w.kind === "offboarding") {
+    return (
+      <Facts
+        items={[
+          ["Phòng ban", w.department],
+          ["Ngày nghỉ việc", day(w.data.leave_date)],
+          ["Lý do", w.data.reason],
+          ["Thiết bị cần thu hồi", w.data.equipment.join(", ") || "Chưa ghi"],
+          ...leaverFacts(w.leaver),
         ]}
       />
     );
@@ -308,7 +329,7 @@ function Decide({ workflow, onDone }: { workflow: Workflow; onDone: () => void }
       {error && <Notice>{error}</Notice>}
       <div className="flex flex-wrap gap-2 max-sm:flex-col">
         <Button variant="primary" icon={Check} busy={busy} onClick={() => void decide(true)}>
-          Duyệt và thực hiện
+          {workflow.kind === "offboarding" ? "Duyệt" : "Duyệt và thực hiện"}
         </Button>
         <Button busy={busy} disabled={!note.trim()} onClick={() => void decide(false)}>
           Từ chối

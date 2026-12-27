@@ -7,6 +7,7 @@ import {
   LifeBuoy,
   type LucideIcon,
   ReceiptText,
+  UserMinus,
   UserPlus,
 } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +60,14 @@ const CARDS: {
     icon: UserPlus,
     title: "Nhân viên mới",
     text: "Tạo tài khoản, xin quyền, báo IT chuẩn bị máy. Trưởng phòng duyệt trước khi chạy.",
+    audience: "Phòng được cấp quyền",
+    app: "onboarding",
+  },
+  {
+    href: "/offboarding",
+    icon: UserMinus,
+    title: "Nhân viên nghỉ việc",
+    text: "Đến ngày thì khóa tài khoản, gỡ quyền, báo IT thu hồi. Trưởng phòng duyệt trước.",
     audience: "Phòng được cấp quyền",
     app: "onboarding",
   },

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { describe as describeEntry } from "@/lib/audit";
 import type { AuditEntry, Workflow, WorkflowDetail, WorkflowStep } from "@/lib/types";
-import { currentStep, isMoving, readLines, stepEffect, stepResult } from "@/lib/workflows";
+import {
+  currentStep,
+  isMoving,
+  isOverdue,
+  readLines,
+  stepEffect,
+  stepResult,
+  todayValue,
+} from "@/lib/workflows";
 
 const step = (values: object) =>
   ({ id: 1, status: "pending", attempts: 0, error: null, result: {}, ...values }) as WorkflowStep;
@@ -40,7 +48,26 @@ describe("polling", () => {
     expect(isMoving(workflow({ status: "draft", job_status: "queued" }))).toBe(true);
     expect(isMoving(workflow({ status: "draft", job_status: "done" }))).toBe(false);
     expect(isMoving(workflow({ status: "waiting", job_status: "done" }))).toBe(false);
+    // Waiting for IT to close a ticket can take days.
+    expect(isMoving(workflow({ job_status: "done" }))).toBe(false);
   });
+});
+
+it("warns about a leaving date that came without an approval", () => {
+  const leaving = (status: string, leave_date: string) =>
+    isOverdue({ status, data: { leave_date } } as Parameters<typeof isOverdue>[0]);
+  expect(leaving("waiting", todayValue())).toBe(true);
+  expect(leaving("waiting", "2999-01-01")).toBe(false);
+  expect(leaving("running", todayValue())).toBe(false);
+});
+
+it("says what was handed over, or that there was nothing", () => {
+  const handOver = (result: object) =>
+    stepResult(step({ action: "hand_over", args: {}, status: "done", result }));
+  expect(handOver({ approvals: 1, approvers: ["Minh"], tickets: 2 })).toBe(
+    "Yêu cầu chờ duyệt chuyển cho Minh. 2 yêu cầu hỗ trợ về hàng đợi",
+  );
+  expect(handOver({ approvals: 0, approvers: [], tickets: 0 })).toContain("Không có việc nào");
 });
 
 it("reads one item per line, without blanks and repeats", () => {

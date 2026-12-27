@@ -13,6 +13,7 @@ import {
   MessageSquare,
   ReceiptText,
   Server,
+  UserMinus,
   UserPlus,
   Users,
   Waypoints,
@@ -37,6 +38,7 @@ const MAIN: NavItem[] = [
   { href: "/invoices", label: "Hóa đơn", icon: ReceiptText, app: "invoices" },
   { href: "/sheets", label: "Phân tích bảng tính", icon: FileSpreadsheet, app: "sheets" },
   { href: "/onboarding", label: "Nhân viên mới", icon: UserPlus, app: "onboarding" },
+  { href: "/offboarding", label: "Nhân viên nghỉ việc", icon: UserMinus, app: "onboarding" },
   { href: "/approvals", label: "Phê duyệt", icon: ClipboardCheck, managers: true },
 ];
 
