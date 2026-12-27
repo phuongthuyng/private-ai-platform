@@ -17,7 +17,7 @@ Vai trò: `admin` quản trị toàn hệ thống, `dept_manager` chỉ xem phò
 | 28 Nhật ký kiểm tra | `GET /api/admin/audit` | `audit_log` | `admin` | `test_permissions.py` |
 | 33 Mức sử dụng | `GET /api/admin/usage`, hạn mức sửa qua `PATCH /api/admin/departments/{id}` | `llm_requests`, `departments` | `admin`; `dept_manager` chỉ xem phòng mình | `test_gateway.py`, `test_permissions.py` |
 
-Chưa làm trong giai đoạn 1: xác thực hai bước và quên mật khẩu (21, 22, cùng Keycloak ở giai đoạn 7), thông báo khi đạt 80% hạn mức (giai đoạn 6).
+Chưa làm trong giai đoạn 1: xác thực hai bước và quên mật khẩu (21, 22, cùng Keycloak ở giai đoạn 7), thông báo khi đạt 80% hạn mức.
 
 ## Giai đoạn 2: tri thức nội bộ
 
@@ -96,3 +96,27 @@ Khác với thiết kế:
 - Nút "Hỏi thêm" được thay bằng từ chối kèm ghi chú. Nhân sự sửa rồi gửi lại, phiên bản tăng thêm một.
 - Nhân sự kiểm tra danh sách AI đề xuất trước khi gửi duyệt.
 - Có thêm mục xem và gỡ quyền đã cấp.
+
+## Giai đoạn 6: vận hành
+
+| Màn hình | Đường dẫn | API | Bảng dữ liệu | Quyền | Test |
+|---|---|---|---|---|---|
+| 07 Giám sát hệ thống | `/admin/monitoring` | `GET /api/admin/monitoring`, `GET /api/admin/logs?service=&problems=` | Prometheus, Loki | `admin` | `test_monitoring.py`, `monitoring.test.tsx` |
+| 38 Danh sách sự cố | `/admin/incidents` | `GET /api/admin/incidents`, `/summary` | `incidents` | `admin` | `test_monitoring.py` |
+| 26 Sự cố và tóm tắt của AI | `/admin/incidents/view?id={id}` | `GET /api/admin/incidents/{id}`, `POST /api/admin/incidents/{id}/close` | `incidents` | `admin` | `test_monitoring.py`, `monitoring.test.tsx` |
+| Grafana, hộp thư thử, n8n | `/grafana/`, `/mail/`, cổng 5678 | `GET /api/admin/session` do Nginx gọi | | `admin` | `test_monitoring.py` |
+
+API giữa các dịch vụ, Nginx không chuyển từ ngoài vào:
+
+| API | Ai gọi | Test |
+|---|---|---|
+| `POST /internal/alerts` | Alertmanager, khóa `ALERT_TOKEN` | `test_monitoring.py` |
+| `GET /api/automation/approvals`, `/tickets`, `/invoices`, `/first-days`, `/grants`, `/idle-accounts`, `/weekly-report` | n8n, khóa `AUTOMATION_TOKEN` | `test_automation_api.py` |
+| `GET /metrics` | Prometheus | `test_monitoring.py` |
+
+Khác với thiết kế ban đầu:
+
+- Không có nút tạm dừng hàng đợi. Trang giám sát và AI chỉ đọc, việc sửa làm trên máy chủ theo các bước gợi ý.
+- Các bước nên kiểm tra là danh sách soạn sẵn cho từng loại cảnh báo, không do AI nghĩ ra.
+- Không hiện số người bị ảnh hưởng vì hệ thống không đo được.
+- Danh sách model ở trang Model & Gateway, không lặp lại ở trang giám sát.

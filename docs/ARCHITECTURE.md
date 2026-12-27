@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Private AI Platform
 
-Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, giao diện web, Backend (chat, hỏi đáp tài liệu, ứng dụng phòng ban, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL và mạng cô lập. Các phần còn lại theo [lộ trình](ROADMAP.md).
+Tài liệu mô tả kiến trúc đích. Phần đã chạy được: Nginx, giao diện web, Backend (chat, hỏi đáp tài liệu, ứng dụng phòng ban, đăng nhập, phân quyền, nhật ký), Worker, AI Gateway, Ollama, PostgreSQL, mạng cô lập, giám sát và n8n. Các phần còn lại theo [lộ trình](ROADMAP.md).
 
 ## 1. Bài toán
 
@@ -47,7 +47,11 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
                           └──────────────────┘  │ OCR, chunk │
                                                 └────────────┘
 
- Giám sát: Prometheus (số liệu) + Loki (log) → Grafana → cảnh báo
+
+ mạng monitoring    Alloy (log, số liệu máy chủ) → Loki, Prometheus → Grafana
+ (không internet)   Prometheus → Alertmanager → Backend (mở sự cố)
+ mạng automation    Backend → n8n → máy chủ email
+ (không internet)   n8n → Backend (API chỉ đọc)
 ```
 
 ## 3. Các thành phần và lý do chọn
@@ -56,13 +60,15 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 |---|---|---|
 | Chạy LLM | **Ollama** | Chạy được cả CPU lẫn GPU, API đơn giản. Khi có GPU và nhiều người dùng đồng thời thì chuyển sang vLLM. |
 | AI Gateway | Module trong Backend | Ứng dụng gọi theo mục đích sử dụng, không gọi thẳng tên model. Đổi model hoặc đổi Ollama sang vLLM không phải sửa ứng dụng. Quota và nhật ký tập trung một chỗ. |
-| Model chat | Xem mục 8 | Tiếng Việt tốt, có nhiều cỡ cho nhiều cấu hình máy. |
+| Model chat | Xem mục 9 | Tiếng Việt tốt, có nhiều cỡ cho nhiều cấu hình máy. |
 | Model embedding | bge-m3 | Đa ngôn ngữ, có hỗ trợ tiếng Việt. |
 | Backend | **FastAPI (Python)** | Thư viện AI và xử lý tài liệu phong phú, async, tự sinh OpenAPI. |
 | Cơ sở dữ liệu | **PostgreSQL + pgvector** | Một nơi cho người dùng, quyền, nhật ký và vector. Lọc quyền bằng SQL ngay trong truy vấn vector. |
 | Frontend | **Next.js**, xuất ra file tĩnh | Một codebase cho trang nhân viên và trang quản trị. Mọi trang đều cần đăng nhập và lấy dữ liệu qua API nên không cần render ở server. File tĩnh do Nginx phục vụ, bớt được một tiến trình Node.js. |
 | Reverse proxy | **Nginx** | TLS, rate limit, một cổng duy nhất. |
-| Giám sát | **Prometheus, Grafana, Loki** | Số liệu và log xem trên cùng một nơi. |
+| Giám sát | **Prometheus, Grafana, Loki, Alloy** | Số liệu và log xem trên cùng một nơi. |
+| Nhắc việc, thông báo | **n8n** | Đổi lịch và lời thư không phải sửa ứng dụng. Quy trình là file JSON trong repo, nạp lại khi có thay đổi. |
+| CI/CD | **GitHub Actions**, GitHub Container Registry | Máy chủ chạy đúng image đã qua test, không build tại chỗ. |
 | Đăng nhập | Tài khoản nội bộ, sau đó **Keycloak + LDAP** | Doanh nghiệp thường đã có Active Directory nên cần SSO. |
 
 ## 4. Luồng hỏi đáp tài liệu (RAG)
@@ -73,7 +79,7 @@ Công ty mô phỏng ABC có 200 nhân viên: IT 30, Nhân sự 20, Kế toán 2
 4. Khi có câu hỏi, Backend chỉ tìm trong các đoạn người hỏi được đọc. Quyền nằm ngay trong câu truy vấn, vì model không giữ được bí mật đã nằm trong prompt.
 5. Nếu không có đoạn nào đủ giống câu hỏi (`RAG_MIN_SCORE`), hệ thống trả lời không tìm thấy mà không gọi model.
 6. Backend đối chiếu câu trả lời với các đoạn trích để chọn nguồn hiển thị, và cảnh báo nếu có con số không nằm trong đoạn nào. Việc này làm bằng code vì model nhỏ hay ghi nhầm nguồn.
-7. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào, và số đoạn bị chặn vì không có quyền. Người hỏi chỉ thấy "không tìm thấy", nên không biết tài liệu đó có tồn tại hay không. Nhật ký không chứa nội dung câu hỏi; nội dung chỉ nằm trong lịch sử trò chuyện của người hỏi (mục 7).
+7. Nhật ký ghi ai hỏi, lúc nào, dùng tài liệu nào, và số đoạn bị chặn vì không có quyền. Người hỏi chỉ thấy "không tìm thấy", nên không biết tài liệu đó có tồn tại hay không. Nhật ký không chứa nội dung câu hỏi; nội dung chỉ nằm trong lịch sử trò chuyện của người hỏi (mục 8).
 
 **Quyền đọc.** Một người đọc được tài liệu của phòng mình, tài liệu dùng cho toàn công ty, và tài liệu của phòng khác nếu admin đã mở quyền cho phòng của họ. Quyền được đọc lại ở mỗi câu hỏi nên thay đổi có hiệu lực ngay. Admin quản lý được mọi tài liệu nhưng không hỏi hay tải được nội dung ngoài quyền của phòng mình. Giới hạn: người có quyền vào máy chủ vẫn đọc được file gốc trên ổ đĩa.
 
@@ -152,7 +158,22 @@ AI chỉ đề xuất. Người phụ trách kiểm tra, trưởng phòng duyệ
 
 **Giới hạn.** Email và VPN do IT khóa tay theo yêu cầu thu hồi. Tài khoản được tạo trong nền tảng này, chưa phải trong Active Directory; việc đó thuộc giai đoạn 7. Hệ thống chưa có máy chủ email nên Nhân sự tự gửi thư chào mừng. Mật khẩu ban đầu không ai biết, IT cấp mật khẩu tạm khi bàn giao máy.
 
-## 7. Bảo mật
+## 7. Vận hành
+
+**Từ cảnh báo đến kết luận.**
+
+1. Prometheus tính các luật trong `infra/prometheus/alerts.yml`. Mỗi luật chờ vài phút để một lần khởi động lại không thành sự cố, và có test bằng `promtool`.
+2. Alertmanager gửi cảnh báo cho Backend, Backend mở một sự cố. Cảnh báo lặp lại không mở thêm. Khi Backend hoặc PostgreSQL ngừng thì Alertmanager gửi thẳng email, vì lúc đó không còn ai khác báo được.
+3. Worker lấy số liệu và nhật ký quanh lúc xảy ra, lưu làm bằng chứng, rồi nhờ model tóm tắt. Model chỉ nhận chữ, không có công cụ nào. Câu nào có con số hoặc tên dịch vụ không nằm trong bằng chứng thì bị loại. Model đang hỏng thì bằng chứng vẫn có, bản tóm tắt được viết sau khi sự cố kết thúc.
+4. Cảnh báo hết thì sự cố chuyển sang chờ kết luận. Quản trị viên ghi nguyên nhân rồi đóng.
+
+**Thông báo đi đúng một lần.** Backend ghi sự kiện vào bảng `events` trong cùng giao dịch với thay đổi, Worker gửi sang n8n và thử lại với khoảng chờ tăng dần, tối đa 3 ngày. n8n chỉ trả lời thành công sau khi email đã gửi, và nhớ mã của thư đã gửi trong 30 ngày để không gửi lại. Giới hạn: nếu n8n dừng đúng giữa lúc gửi email và lúc ghi nhớ thì thư đó có thể đến hai lần.
+
+**Tám quy trình n8n** nằm trong `infra/n8n/workflows`. Bảy quy trình chạy theo lịch và hỏi API chỉ đọc `/api/automation`, một quy trình nhận sự kiện về sự cố. Không quy trình nào thay đổi được dữ liệu.
+
+**Môi trường.** `docker-compose.yml` dùng chung; bản dev thêm dữ liệu và cổng riêng; bản production dùng image do CI tạo. `scripts/deploy.sh` sao lưu cơ sở dữ liệu, cập nhật, đợi `/health`, và quay lại phiên bản trước nếu không đạt. Migration chỉ thêm, nên phiên bản trước vẫn chạy được với cơ sở dữ liệu mới.
+
+## 8. Bảo mật
 
 **Cô lập mạng (đã có).** Backend, Worker, Ollama và PostgreSQL nằm trong mạng Docker `internal`, không có đường ra internet. `scripts/check-egress.sh` thử kết nối thật từ từng service và báo lỗi nếu có service nào ra được.
 
@@ -188,13 +209,23 @@ Giới hạn: Nginx nằm ở cả hai mạng nên vẫn ra internet được; m
 
 **Lệnh đánh lừa trong tài liệu (đã có).** Đoạn trích được đánh dấu là dữ liệu và ký tự `<`, `>` bị thay thế để tài liệu không giả được phần hướng dẫn. Model nhỏ vẫn bị lừa ở một câu trong bộ đo ([EVALUATION.md](EVALUATION.md)), nên lớp bảo vệ chính là quyền: model chỉ nhận nội dung người hỏi vốn được đọc và khi trò chuyện không có công cụ nào. Ở mục 6 model có công cụ, nhưng lời gọi chỉ là đề xuất chờ người duyệt.
 
+**Giám sát và n8n (đã có).**
+
+- Mạng `monitoring` và `automation` không có đường ra internet, và không chứa PostgreSQL hay Ollama. Ở production, n8n và Alertmanager có thêm đường ra để tới máy chủ email.
+- Nhật ký ghi địa chỉ trang và mã lỗi, không ghi câu hỏi, tham số tìm kiếm hay nội dung tài liệu. PostgreSQL không ghi giá trị gây lỗi.
+- Email chỉ có mã như `WF-0012`, `INC-0003`, không có tên trong yêu cầu hay nội dung tài liệu.
+- Grafana, hộp thư thử và trang sửa quy trình của n8n chỉ mở cho quản trị viên đã đăng nhập ứng dụng, Nginx hỏi Backend ở mỗi yêu cầu. n8n chỉ nghe ở `127.0.0.1` và có thêm tài khoản riêng.
+- Ba khóa riêng cho ba đường: Alertmanager gọi Backend, n8n đọc Backend, Backend gọi n8n.
+- Quy trình n8n không chạy được lệnh, không đọc được file và biến môi trường của máy chủ.
+- Socket của Docker có toàn quyền trên máy, nên Alloy đi qua một proxy chỉ cho đọc danh sách container và nhật ký. Giới hạn: proxy vẫn cho đọc biến môi trường của container; mạng `docker-logs` chỉ có proxy và Alloy.
+
 **Theo lộ trình:**
 
 - Bí mật đặt trong `.env`, không commit.
 
 **Mục tiêu khôi phục (giai đoạn 7).** Mất tối đa 24 giờ dữ liệu (RPO), chạy lại trong 4 giờ (RTO). Backup mỗi đêm lên NAS, kèm một bản mã hóa để ngoài NAS và không ghi đè được, phòng khi NAS hỏng hoặc bị mã hóa tống tiền. Hai con số này là mục tiêu, chưa phải kết quả đo.
 
-## 8. Model và phần cứng
+## 9. Model và phần cứng
 
 | Quy mô | Phần cứng dự kiến | Model |
 |---|---|---|

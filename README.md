@@ -32,10 +32,13 @@ Dự án mô phỏng việc bộ phận IT của một công ty 200 nhân viên 
 - Quy trình nhân viên nghỉ việc: trưởng phòng duyệt, đến ngày thì khóa tài khoản, gỡ quyền, chuyển việc đang chờ và báo IT thu hồi; chỉ kết thúc khi IT xác nhận
 - Cấp quyền đọc tài liệu cho từng người, có thời hạn, do trưởng phòng giữ tài liệu duyệt
 - API chat streaming (SSE), health check từng thành phần
+- Giám sát bằng Prometheus, Loki, Grafana; cảnh báo tự mở sự cố, kèm nhật ký quanh lúc xảy ra và bản tóm tắt của AI (AI chỉ đọc)
+- n8n nhắc việc quá hạn, gửi báo cáo tuần và báo sự cố qua email; n8n ngừng thì thông báo được giữ lại và gửi sau, không gửi hai lần
+- CI chạy lint, test và kiểm tra cấu hình, rồi tạo image; script cập nhật máy chủ có sao lưu trước và tự quay lại bản cũ khi lỗi
 - Test tự động chạy trên PostgreSQL thật
 - Backend, worker, model và cơ sở dữ liệu nằm trong mạng không có đường ra internet, có script kiểm tra
 
-Tiếp theo: giám sát, cảnh báo, CI/CD và thông báo tự động bằng n8n (giai đoạn 6).
+Tiếp theo: máy chủ Ubuntu, HTTPS, đăng nhập SSO, backup và diễn tập khôi phục (giai đoạn 7).
 
 | Trò chuyện | Quản trị |
 |---|---|
@@ -55,12 +58,16 @@ Tiếp theo: giám sát, cảnh báo, CI/CD và thông báo tự động bằng 
 |---|---|
 | ![Quy trình đã duyệt, chờ đến ngày nghỉ](docs/images/offboarding.jpg) | ![Trưởng phòng xem việc sẽ chạy vào ngày nghỉ](docs/images/offboarding-approval.jpg) |
 
+| Giám sát | Sự cố |
+|---|---|
+| ![Trạng thái dịch vụ, tài nguyên và nhật ký](docs/images/monitoring.jpg) | ![Sự cố với bản tóm tắt của AI và nhật ký](docs/images/incident.jpg) |
+
 ## Cách chạy
 
 Yêu cầu: Docker Desktop hoặc Docker Engine, 16GB RAM, còn trống khoảng 6GB cho model.
 
 ```powershell
-Copy-Item .env.example .env        # đổi POSTGRES_PASSWORD
+Copy-Item .env.example .env        # đổi POSTGRES_PASSWORD, điền các khóa còn trống
 docker compose run --rm model-pull # tải model khai báo ở CHAT_MODEL
 docker compose run --rm model-pull bge-m3
 docker compose up -d --build
@@ -75,6 +82,9 @@ docker compose exec backend python -m app.cli seed-demo
 
 - Giao diện web: http://localhost:8080
 - Tình trạng hệ thống: http://localhost:8080/health
+- Sau khi đăng nhập bằng tài khoản quản trị: Grafana ở http://localhost:8080/grafana/, hộp thư thử ở http://localhost:8080/mail/, n8n ở http://localhost:5678 (chỉ mở được từ chính máy chủ)
+
+Giám sát, n8n và hộp thư thử tốn thêm khoảng 1,5GB RAM. Bỏ bớt ở `COMPOSE_PROFILES` trong `.env`, ứng dụng vẫn chạy đủ chức năng.
 
 Ollama không có internet khi vận hành, nên mọi model đều tải qua service `model-pull`. Tải model khác: `docker compose run --rm model-pull <tên model>`.
 
@@ -99,6 +109,24 @@ Chấm điểm câu trả lời trên tài liệu mẫu, dùng cơ sở dữ li�
 docker compose run --rm evaluate
 ```
 
+Kiểm tra mọi file cấu hình bằng chính chương trình đọc nó, kèm test cho các luật cảnh báo:
+
+```sh
+sh scripts/check-config.sh
+```
+
+Chạy thêm một bản để thử, dữ liệu và cổng riêng, theo hướng dẫn ở đầu `docker-compose.dev.yml`:
+
+```sh
+docker compose --env-file .env.dev up -d --build
+```
+
+Cập nhật máy chủ lên phiên bản CI đã tạo:
+
+```sh
+sh scripts/deploy.sh <mã commit>
+```
+
 Kiểm tra cô lập mạng (Linux, macOS hoặc Git Bash):
 
 ```sh
@@ -113,9 +141,12 @@ Script thử kết nối ra internet từ từng service giữ dữ liệu và b
 backend/        API FastAPI và worker xử lý tài liệu
 frontend/       giao diện Next.js
 samples/        tài liệu, hóa đơn, bảng tính mẫu và bộ câu hỏi chấm điểm
-infra/nginx/    cấu hình reverse proxy và web server
+infra/          cấu hình Nginx, Prometheus, Alertmanager, Loki, Alloy, Grafana và quy trình n8n
 scripts/        script kiểm tra và vận hành
 docs/           kiến trúc, lộ trình, bảng API
+.github/        CI
 docker-compose.yml
+docker-compose.dev.yml
+docker-compose.prod.yml
 docker-compose.test.yml
 ```
