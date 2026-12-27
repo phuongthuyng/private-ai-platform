@@ -51,6 +51,9 @@ const MESSAGES: Record<string, string> = {
   date_passed: "Ngày nghỉ việc không được ở trong quá khứ.",
   user_inactive: "Tài khoản này đã bị khóa.",
   helpdesk_confirms: "IT đóng yêu cầu này sau khi thu hồi xong.",
+  incident_open: "Cảnh báo vẫn còn nên chưa đóng được sự cố.",
+  monitoring_unavailable:
+    "Hệ thống giám sát chưa phản hồi. Ứng dụng vẫn chạy, hãy kiểm tra Prometheus và Loki.",
   too_many_requests: "Thao tác quá nhanh. Hãy đợi vài giây rồi thử lại.",
   invalid_input: "Thông tin nhập chưa hợp lệ. Hãy kiểm tra lại.",
   network: "Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.",

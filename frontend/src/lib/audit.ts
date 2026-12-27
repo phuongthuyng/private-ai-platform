@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   "document.update": "Đổi quyền xem tài liệu",
   "document.upload": "Tải tài liệu lên",
   "documents.ask": "Hỏi trên tài liệu",
+  "incident.close": "Đóng sự cố",
   "invoice.approve": "Duyệt hóa đơn",
   "invoice.delete": "Xóa hóa đơn",
   "invoice.download": "Tải file hóa đơn",
@@ -109,6 +110,7 @@ export const AUDIT_FILTERS = [
   { label: "Phòng ban", query: "action=department." },
   { label: "Nguồn", query: "action=source." },
   { label: "Model", query: "action=model." },
+  { label: "Sự cố", query: "action=incident." },
 ];
 
 export const actionName = (action: string) => ACTIONS[action] ?? action;

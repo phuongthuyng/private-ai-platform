@@ -70,7 +70,7 @@ describe("menu", () => {
   it("only offers the pages the API allows for the role", () => {
     expect(adminPages("user")).toEqual([]);
     expect(adminPages("dept_manager").map((p) => p.href)).toEqual(["/admin/users", "/admin/usage"]);
-    expect(adminPages("admin")).toHaveLength(7);
+    expect(adminPages("admin")).toHaveLength(9);
   });
 });
 

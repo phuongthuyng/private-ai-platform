@@ -33,6 +33,10 @@ export function Sidebar() {
     me.role === "user" ? null : "/api/workflows/summary",
     COUNTS_CHECK_MS,
   );
+  const { data: incidents } = useApi<{ open: number }>(
+    inAdmin && me.role === "admin" ? "/api/admin/incidents/summary" : null,
+    COUNTS_CHECK_MS,
+  );
   const { busy, run } = useAction();
 
   return (
@@ -51,7 +55,11 @@ export function Sidebar() {
       )}
       <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
         {inAdmin ? (
-          <Links items={pages} pathname={pathname} />
+          <Links
+            items={pages}
+            badges={{ "/admin/incidents": incidents?.open ?? 0 }}
+            pathname={pathname}
+          />
         ) : (
           <>
             <Links
@@ -131,7 +139,7 @@ function Links({
               {badges[href] > 0 && (
                 <span className="ml-auto rounded-full bg-accent px-2 text-xs font-semibold text-on-accent">
                   {badges[href]}
-                  <span className="sr-only"> đang chờ</span>
+                  <span className="sr-only"> cần xử lý</span>
                 </span>
               )}
             </Link>

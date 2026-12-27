@@ -156,7 +156,14 @@ export interface Day {
   average_ms: number | null;
 }
 
-export type Purpose = "chat" | "documents" | "helpdesk" | "invoices" | "sheets" | "automation";
+export type Purpose =
+  | "chat"
+  | "documents"
+  | "helpdesk"
+  | "invoices"
+  | "sheets"
+  | "automation"
+  | "incidents";
 
 export interface Models {
   routes: Record<Purpose, string>;
@@ -185,6 +192,58 @@ export interface AuditEntry {
 }
 
 type JobStatus = "queued" | "processing" | "done" | "failed";
+
+export interface Service {
+  name: string;
+  up: boolean;
+  version: string | null;
+  started_at: string | null;
+}
+
+/** Percentages are null until Prometheus has something to compute them from. */
+export type Monitoring =
+  | { enabled: false }
+  | {
+      enabled: true;
+      services: Service[];
+      cpu: { percent: number | null; cores: number | null };
+      memory: { percent: number | null; total: number | null };
+      disk: { percent: number | null; total: number | null };
+    };
+
+export interface LogLine {
+  at: string;
+  service: string;
+  level: string;
+  text: string;
+}
+
+export interface Incident {
+  id: number;
+  alert: string;
+  severity: "critical" | "warning";
+  title: string;
+  target: string;
+  status: "open" | "resolved" | "closed";
+  started_at: string;
+  resolved_at: string | null;
+  summary: string | null;
+  conclusion: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  job_status: JobStatus;
+  job_error: string | null;
+}
+
+export interface IncidentDetail extends Incident {
+  /** Null until the worker has looked. */
+  evidence: {
+    measures: { name: string; before: number | null; during: number }[];
+    logs: LogLine[];
+    lines_read: number;
+  } | null;
+  steps: string[];
+}
 
 export type Category =
   | "access"

@@ -20,6 +20,7 @@ export const PURPOSES: Record<Purpose, string> = {
   invoices: "Đọc hóa đơn",
   sheets: "Phân tích bảng tính",
   automation: "Quy trình nhân viên mới",
+  incidents: "Tóm tắt sự cố",
 };
 
 export const APPS: Record<App, string> = {
@@ -33,11 +34,14 @@ export const APPS: Record<App, string> = {
 const NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const MONEY = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const DATE_TIME = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
+const CLOCK = new Intl.DateTimeFormat("vi-VN", { timeStyle: "medium" });
 const RELATIVE = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
 
 export const number = (value: number) => NUMBER.format(value);
 export const money = (value: number) => MONEY.format(value);
 export const dateTime = (iso: string) => DATE_TIME.format(new Date(iso));
+/** With seconds, for logs. */
+export const clock = (iso: string) => CLOCK.format(new Date(iso));
 
 /** "2026-12-18" as 18/12/2026, without going through a time zone. */
 export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");

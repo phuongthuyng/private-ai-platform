@@ -1,4 +1,5 @@
 import {
+  Activity,
   Building2,
   ClipboardCheck,
   Cpu,
@@ -13,6 +14,7 @@ import {
   MessageSquare,
   ReceiptText,
   Server,
+  Siren,
   UserMinus,
   UserPlus,
   Users,
@@ -48,6 +50,8 @@ const ADMIN: NavItem[] = [
   { href: "/admin/departments", label: "Phòng ban", icon: Building2, group: "Tổ chức" },
   { href: "/admin/models", label: "Model & Gateway", icon: Waypoints, group: "AI" },
   { href: "/admin/sources", label: "Nguồn tài liệu", icon: Server, group: "AI" },
+  { href: "/admin/monitoring", label: "Giám sát", icon: Activity, group: "Vận hành" },
+  { href: "/admin/incidents", label: "Sự cố", icon: Siren, group: "Vận hành" },
   { href: "/admin/usage", label: "Mức sử dụng", icon: Cpu, group: "Vận hành", managers: true },
   { href: "/admin/audit", label: "Nhật ký", icon: History, group: "Vận hành" },
 ];
