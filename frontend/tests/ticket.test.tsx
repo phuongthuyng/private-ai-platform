@@ -37,6 +37,7 @@ it("offers the draft, sends only on request and survives the new message", async
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/agents")) return Response.json([]);
+      if (url.endsWith("/access")) return Response.json(null);
       if (init?.method === "POST") {
         const body = JSON.parse(init.body as string);
         sent.push(body);

@@ -4,6 +4,8 @@ import { CATEGORIES, PRIORITIES, TICKET_STATUS } from "./tickets";
 import type { AuditEntry } from "./types";
 
 const ACTIONS: Record<string, string> = {
+  "access.grant": "Cấp quyền đọc tài liệu",
+  "access.revoke": "Gỡ quyền đọc tài liệu",
   access: "Mở chức năng ngoài quyền",
   "auth.login": "Đăng nhập",
   "auth.login_blocked": "Đăng nhập bị tạm khóa",
@@ -39,6 +41,15 @@ const ACTIONS: Record<string, string> = {
   "user.create": "Thêm người dùng",
   "user.reset_password": "Cấp lại mật khẩu",
   "user.update": "Sửa người dùng",
+  "workflow.approve": "Duyệt yêu cầu",
+  "workflow.create": "Tạo quy trình",
+  "workflow.reject": "Từ chối yêu cầu",
+  "workflow.retry": "Chạy lại bước lỗi",
+  "workflow.skip": "Bỏ qua một bước",
+  "workflow.step": "Chạy xong một bước",
+  "workflow.step_failed": "Một bước bị lỗi",
+  "workflow.stop": "Dừng quy trình",
+  "workflow.submit": "Gửi duyệt",
 };
 
 const FIELDS: Record<string, string> = {
@@ -60,6 +71,15 @@ const FIELDS: Record<string, string> = {
 /** Elsewhere an empty value means that there is no limit. */
 const UNSET = new Set(["assignee_id", "category", "priority"]);
 
+const STEPS: Record<string, string> = {
+  answer_ticket: "trả lời yêu cầu IT",
+  create_account: "tạo tài khoản",
+  create_ticket: "gửi yêu cầu cho IT",
+  draft_welcome: "soạn thư chào mừng",
+  grant_documents: "cấp quyền đọc tài liệu",
+  request_documents: "xin quyền đọc tài liệu",
+};
+
 const REASONS: Record<string, string> = {
   disabled: "Tài khoản đã khóa",
   unknown_user: "Không có tài khoản này",
@@ -76,6 +96,8 @@ export const AUDIT_FILTERS = [
   { label: "Yêu cầu hỗ trợ", query: "action=ticket." },
   { label: "Hóa đơn", query: "action=invoice." },
   { label: "Bảng tính", query: "action=sheet." },
+  { label: "Phê duyệt, quy trình", query: "action=workflow." },
+  { label: "Quyền đọc tài liệu", query: "action=access." },
   { label: "Người dùng", query: "action=user." },
   { label: "Phòng ban", query: "action=department." },
   { label: "Nguồn", query: "action=source." },
@@ -97,6 +119,11 @@ export function describe({ action, target, detail }: AuditEntry): string {
     return `${target}: ${names(detail.before)} → ${names(detail.after)}`;
   }
   const parts = [action.startsWith("auth.") ? null : target];
+  if (typeof detail.step === "string") parts.push(STEPS[detail.step] ?? detail.step);
+  if (action.startsWith("access.")) parts.push(`tài liệu ${detail.department}`);
+  if (typeof detail.via === "string" && detail.via.startsWith("WF-")) {
+    parts.push(`theo ${detail.via}`);
+  }
   if (typeof detail.reason === "string") parts.push(REASONS[detail.reason] ?? detail.reason);
   if (typeof detail.error === "string") parts.push(fileError(detail.error));
   if ("after" in detail) parts.push(change(detail.before, detail.after));

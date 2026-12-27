@@ -4,6 +4,7 @@ import { CircleCheck, FileText, RefreshCw, Send, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { AccessRequest } from "@/components/access-request";
 import { useApp } from "@/components/app-context";
 import { Page } from "@/components/page";
 import {
@@ -263,6 +264,7 @@ function Details({
       {agent && (
         <Suggestion ticket={t} waiting={waiting} busy={busy} onAccept={(body) => void change(body)} />
       )}
+      {agent && <AccessRequest ticket={t} reload={reload} />}
       {agent && (
         <div className="space-y-4">
           <SelectField

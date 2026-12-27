@@ -1,5 +1,6 @@
 import {
   Building2,
+  ClipboardCheck,
   Cpu,
   FileSpreadsheet,
   FileText,
@@ -12,6 +13,7 @@ import {
   MessageSquare,
   ReceiptText,
   Server,
+  UserPlus,
   Users,
   Waypoints,
 } from "lucide-react";
@@ -34,6 +36,8 @@ const MAIN: NavItem[] = [
   { href: "/support/queue", label: "Yêu cầu hỗ trợ", icon: Inbox, app: "helpdesk" },
   { href: "/invoices", label: "Hóa đơn", icon: ReceiptText, app: "invoices" },
   { href: "/sheets", label: "Phân tích bảng tính", icon: FileSpreadsheet, app: "sheets" },
+  { href: "/onboarding", label: "Nhân viên mới", icon: UserPlus, app: "onboarding" },
+  { href: "/approvals", label: "Phê duyệt", icon: ClipboardCheck, managers: true },
 ];
 
 const ADMIN: NavItem[] = [
@@ -46,8 +50,10 @@ const ADMIN: NavItem[] = [
   { href: "/admin/audit", label: "Nhật ký", icon: History, group: "Vận hành" },
 ];
 
-export const mainPages = (apps: App[]) =>
-  MAIN.filter(({ app }) => !app || apps.includes(app));
+export const mainPages = (apps: App[], role: Role) =>
+  MAIN.filter(
+    ({ app, managers }) => (!app || apps.includes(app)) && (!managers || role !== "user"),
+  );
 
 /** The item whose address is the closest to the page's own. */
 export function activeHref(items: NavItem[], pathname: string): string | undefined {

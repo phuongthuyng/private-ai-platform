@@ -1,5 +1,5 @@
 export type Role = "admin" | "dept_manager" | "user";
-export type App = "hr" | "helpdesk" | "invoices" | "sheets";
+export type App = "hr" | "helpdesk" | "invoices" | "sheets" | "onboarding";
 export type Assistant = "hr" | "it";
 
 export interface Me {
@@ -10,6 +10,8 @@ export interface Me {
   department: string;
   department_id: number;
   readable_departments: string[];
+  /** Other departments' documents this person may read for a limited time. */
+  document_grants: { department: string; expires_at: string }[];
   apps: App[];
   hr_documents: number;
   must_change_password: boolean;
@@ -154,7 +156,7 @@ export interface Day {
   average_ms: number | null;
 }
 
-export type Purpose = "chat" | "documents" | "helpdesk" | "invoices" | "sheets";
+export type Purpose = "chat" | "documents" | "helpdesk" | "invoices" | "sheets" | "automation";
 
 export interface Models {
   routes: Record<Purpose, string>;
@@ -218,6 +220,8 @@ export interface Ticket {
     draft?: string;
     sources?: { document_id: number; chunk_id: number; name: string; location: string }[];
     unverified_numbers?: string[];
+    /** Department whose documents the ticket asks to read. */
+    access_department_id?: number;
   };
   job_status?: JobStatus;
   job_error?: string | null;
@@ -345,6 +349,105 @@ export interface SheetDetail extends SheetFile {
   report: Report | null;
   /** null until the model was asked. Its text is null when no sentence held up. */
   summary: { text: string | null } | null;
+}
+
+export interface NewEmployee {
+  full_name: string;
+  position: string;
+  department_id: number;
+  start_date: string;
+  contract: string;
+  note: string;
+  email: string;
+  equipment: string[];
+  documents: number[];
+  /** What the model read in the note. Missing until it did. */
+  proposed?: { equipment: string[]; documents: number[] };
+}
+
+export interface AccessRequest {
+  user_id: number;
+  person: string;
+  department_id: number;
+  department: string;
+  days: number;
+  reason: string;
+}
+
+type WorkflowKind =
+  | { kind: "onboarding"; data: NewEmployee }
+  | { kind: "access"; data: AccessRequest };
+
+export type Workflow = WorkflowKind & {
+  id: number;
+  status: "draft" | "waiting" | "rejected" | "running" | "failed" | "done" | "stopped";
+  version: number;
+  department_id: number;
+  department: string;
+  ticket_id: number | null;
+  created_by_name: string;
+  created_at: string;
+  submitted_by_name: string | null;
+  submitted_at: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  note: string | null;
+  finished_at: string | null;
+  job_status: JobStatus;
+  job_error: string | null;
+  step_count: number;
+  steps_finished: number;
+  can_decide: boolean;
+  can_manage: boolean;
+};
+
+type StepKind =
+  | { action: "create_account"; args: { email: string } }
+  | {
+      action: "request_documents";
+      args: { department_id: number; department: string; days: number };
+    }
+  | { action: "create_ticket"; args: { equipment: string[] } }
+  | { action: "draft_welcome"; args: object }
+  | { action: "grant_documents"; args: Omit<AccessRequest, "reason"> }
+  | { action: "answer_ticket"; args: { ticket_id: number } };
+
+export type WorkflowStep = StepKind & {
+  id: number;
+  status: "pending" | "done" | "failed" | "skipped";
+  attempts: number;
+  error: string | null;
+  result: {
+    email?: string;
+    workflow_id?: number;
+    ticket_id?: number;
+    expires_at?: string;
+    text?: string;
+  };
+  skip_reason: string | null;
+  finished_at: string | null;
+  /** Status of the request that this step sent to another department. */
+  request_status?: Workflow["status"] | null;
+};
+
+export type WorkflowDetail = Workflow & {
+  steps: WorkflowStep[];
+  approvers: string[];
+  access: {
+    person_department: string;
+    documents: Partial<Record<Confidentiality, number>>;
+    expires_at: string | null;
+  } | null;
+};
+
+export interface Grant {
+  id: number;
+  person: string;
+  person_department: string;
+  department: string;
+  granted_by: string;
+  created_at: string;
+  expires_at: string;
 }
 
 export interface Health {

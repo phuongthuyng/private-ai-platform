@@ -1,13 +1,13 @@
 "use client";
 
-import { History, KeyRound, Monitor } from "lucide-react";
+import { FileText, History, KeyRound, Monitor } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useApp } from "@/components/app-context";
 import { Page } from "@/components/page";
 import { PasswordForm } from "@/components/password-form";
 import { Avatar, Badge, Button, Dialog, Loading, Notice } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { ago, browserName, ROLES } from "@/lib/format";
+import { ago, browserName, dateTime, ROLES } from "@/lib/format";
 import type { Session } from "@/lib/types";
 
 export default function ProfilePage() {
@@ -68,6 +68,20 @@ export default function ProfilePage() {
             ))
           )}
         </section>
+
+        {me.document_grants.length > 0 && (
+          <section>
+            <h2 className="text-xl leading-7">Quyền đọc thêm</h2>
+            {me.document_grants.map((g) => (
+              <Row
+                key={g.department}
+                icon={<FileText size={18} aria-hidden />}
+                title={`Tài liệu ${g.department}`}
+                note={`Đến ${dateTime(g.expires_at)}`}
+              />
+            ))}
+          </section>
+        )}
 
         <section>
           <h2 className="text-xl leading-7">Trò chuyện</h2>

@@ -19,6 +19,7 @@ export const PURPOSES: Record<Purpose, string> = {
   helpdesk: "Phân loại yêu cầu IT",
   invoices: "Đọc hóa đơn",
   sheets: "Phân tích bảng tính",
+  automation: "Quy trình nhân viên mới",
 };
 
 export const APPS: Record<App, string> = {
@@ -26,6 +27,7 @@ export const APPS: Record<App, string> = {
   helpdesk: "Xử lý yêu cầu hỗ trợ IT",
   invoices: "Trích xuất hóa đơn",
   sheets: "Phân tích bảng tính",
+  onboarding: "Quy trình nhân viên mới",
 };
 
 const NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });

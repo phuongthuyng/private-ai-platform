@@ -7,6 +7,7 @@ import {
   LifeBuoy,
   type LucideIcon,
   ReceiptText,
+  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
 import { useApp } from "@/components/app-context";
@@ -52,6 +53,14 @@ const CARDS: {
     text: "Biến file Excel, CSV thành báo cáo. Hệ thống tính số, AI viết nhận xét.",
     audience: "Trưởng phòng, phòng được cấp quyền",
     app: "sheets",
+  },
+  {
+    href: "/onboarding",
+    icon: UserPlus,
+    title: "Nhân viên mới",
+    text: "Tạo tài khoản, xin quyền, báo IT chuẩn bị máy. Trưởng phòng duyệt trước khi chạy.",
+    audience: "Phòng được cấp quyền",
+    app: "onboarding",
   },
 ];
 

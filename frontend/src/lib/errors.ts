@@ -39,6 +39,12 @@ const MESSAGES: Record<string, string> = {
   nothing_approved: "Tháng này chưa có hóa đơn nào được duyệt.",
   wrong_columns: "Cột đã chọn không phù hợp. Hãy chọn lại.",
   no_report: "Chưa có báo cáo cho file này.",
+  no_approver: "Không có ai duyệt được. Phòng này cần một trưởng phòng khác người gửi.",
+  workflow_changed: "Yêu cầu đã thay đổi từ lúc mở trang. Hãy tải lại trang.",
+  still_planning: "AI đang đọc ghi chú. Hãy đợi một lát.",
+  reason_required: "Cần ghi lý do khi từ chối.",
+  already_requested: "Yêu cầu này đã có một đề nghị cấp quyền đang mở.",
+  own_request: "Đây là yêu cầu của bạn. Người khác trong bộ phận hỗ trợ cần kiểm tra và gửi.",
   too_many_requests: "Thao tác quá nhanh. Hãy đợi vài giây rồi thử lại.",
   invalid_input: "Thông tin nhập chưa hợp lệ. Hãy kiểm tra lại.",
   network: "Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.",
@@ -89,6 +95,10 @@ const FILE_ERRORS: Record<string, string> = {
   folder_empty: "Thư mục trống bất thường, có thể ổ mạng đã mất kết nối",
   folder_not_found: "Không tìm thấy thư mục trong ổ chung",
   path_outside_share: "Thư mục nằm ngoài ổ chung",
+  email_exists: "Email này đã có người dùng, chưa tạo tài khoản nào",
+  no_account: "Chưa có tài khoản để cấp quyền",
+  no_approver: "Phòng này chưa có trưởng phòng để duyệt",
+  user_inactive: "Tài khoản của người nhận quyền đã bị khóa",
   internal_error: "Lỗi xử lý, xem nhật ký của worker",
 };
 

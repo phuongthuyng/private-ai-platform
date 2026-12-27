@@ -34,14 +34,15 @@ function sentBodies(reply: unknown = {}) {
 
 describe("menu", () => {
   it("only shows the apps of the person", () => {
-    const paths = (apps: Me["apps"]) => mainPages(apps).map((p) => p.href);
+    const paths = (apps: Me["apps"]) => mainPages(apps, "user").map((p) => p.href);
     expect(paths([])).toEqual(["/", "/documents", "/apps", "/support"]);
     expect(paths(["helpdesk"])).toContain("/support/queue");
     expect(paths(["helpdesk"])).not.toContain("/invoices");
+    expect(mainPages([], "dept_manager").map((p) => p.href)).toContain("/approvals");
   });
 
   it("marks the closest page as current", () => {
-    const pages = mainPages(["helpdesk", "invoices"]);
+    const pages = mainPages(["helpdesk", "invoices"], "user");
     expect(activeHref(pages, "/support/queue")).toBe("/support/queue");
     expect(activeHref(pages, "/support/view")).toBe("/support");
     expect(activeHref(pages, "/invoices/view")).toBe("/invoices");

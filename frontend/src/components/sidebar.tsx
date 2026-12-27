@@ -15,8 +15,8 @@ import { Avatar, Confirm, IconButton } from "./ui";
 const TOP_LINK =
   "flex min-h-10 items-center justify-center gap-2 rounded-md border border-strong bg-surface font-medium hover:bg-canvas";
 
-/** How often the number of open tickets is updated. */
-const TICKETS_CHECK_MS = 60_000;
+/** How often the numbers in the menu are updated. */
+const COUNTS_CHECK_MS = 60_000;
 
 export function Sidebar() {
   const { me } = useApp();
@@ -24,10 +24,14 @@ export function Sidebar() {
   const pathname = usePathname();
   const inAdmin = pathname.startsWith("/admin");
   const pages = adminPages(me.role);
-  const main = mainPages(me.apps);
+  const main = mainPages(me.apps, me.role);
   const { data: open } = useApi<{ queue: number | null }>(
     me.apps.includes("helpdesk") ? "/api/tickets/summary" : null,
-    TICKETS_CHECK_MS,
+    COUNTS_CHECK_MS,
+  );
+  const { data: approvals } = useApi<{ waiting: number }>(
+    me.role === "user" ? null : "/api/workflows/summary",
+    COUNTS_CHECK_MS,
   );
   const { busy, run } = useAction();
 
@@ -56,7 +60,10 @@ export function Sidebar() {
                   ? [...main, { href: pages[0].href, label: "Quản trị", icon: Settings }]
                   : main
               }
-              badges={{ "/support/queue": open?.queue ?? 0 }}
+              badges={{
+                "/support/queue": open?.queue ?? 0,
+                "/approvals": approvals?.waiting ?? 0,
+              }}
               pathname={pathname}
             />
             <Recent />
@@ -124,7 +131,7 @@ function Links({
               {badges[href] > 0 && (
                 <span className="ml-auto rounded-full bg-accent px-2 text-xs font-semibold text-on-accent">
                   {badges[href]}
-                  <span className="sr-only"> đang mở</span>
+                  <span className="sr-only"> đang chờ</span>
                 </span>
               )}
             </Link>
