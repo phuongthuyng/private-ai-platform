@@ -2,23 +2,28 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from . import db
+from . import db, metrics
 from .config import settings
 from .gateway import Gateway
 from .routes import (
     auth,
+    automation,
     chat,
     conversations,
     documents,
     invoices,
+    monitoring,
     operations,
     people,
     sheets,
     tickets,
     workflows,
 )
+
+VERSION = "0.7.0"
 
 
 def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
@@ -37,16 +42,32 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
         await client.aclose()
         await app.state.db.close()
 
-    app = FastAPI(title="Private AI Platform API", version="0.6.0", lifespan=lifespan)
+    metrics.setup_logging()
+    metrics.APP_INFO.labels(VERSION).set(1)
+    app = FastAPI(title="Private AI Platform API", version=VERSION, lifespan=lifespan)
+    app.add_middleware(metrics.RequestMetrics)
     for module in (
         auth, chat, conversations, documents, people, operations, tickets, invoices, sheets,
-        workflows,
+        workflows, monitoring, automation,
     ):
         app.include_router(module.router)
 
     @app.get("/health/live")
     async def live() -> dict:
         return {"status": "ok"}
+
+    @app.get("/metrics")
+    async def prometheus(request: Request) -> Response:
+        """Not forwarded by nginx."""
+        checks, versions = (await health(request))["checks"], {}
+        if checks["postgres"] == "ok":
+            versions["postgres"] = (await request.app.state.db.fetchval(
+                "SHOW server_version"
+            )).split()[0]
+        if checks["ollama"] == "ok":
+            versions["ollama"] = await request.app.state.gateway.version()
+        await metrics.refresh(request.app.state.db, checks, versions)
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/health")
     async def health(request: Request) -> dict:

@@ -1,3 +1,4 @@
+import hmac
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -110,6 +111,19 @@ def require_role(*roles: str):
 
 def require_app(app: App) -> Any:
     return Depends(_require(lambda user: can_use(user, app)))
+
+
+def require_token(setting: str) -> Any:
+    """For other services. The token is a setting; without one the endpoint does not exist."""
+    async def check(request: Request) -> None:
+        token = getattr(settings, setting)
+        if not token:
+            raise api_error(404, "not_found")
+        given = request.headers.get("authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            raise api_error(401, "not_authenticated")
+
+    return Depends(check)
 
 
 Admin = Annotated[User, Depends(require_role("admin"))]

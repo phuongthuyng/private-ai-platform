@@ -16,13 +16,14 @@ import httpx
 
 from .config import Settings
 from .deps import User, api_error
+from .metrics import MODEL_DURATION, MODEL_TOKENS
 
 log = logging.getLogger(__name__)
 
-Purpose = Literal["chat", "documents", "helpdesk", "invoices", "sheets", "automation"]
+Purpose = Literal["chat", "documents", "helpdesk", "invoices", "sheets", "automation", "incidents"]
 # Run by the worker, one per file, ticket or workflow: these count against the
 # department's tokens but not against a person's questions of the day.
-BACKGROUND = ["indexing", "helpdesk", "invoices", "automation"]
+BACKGROUND = ["indexing", "helpdesk", "invoices", "automation", "incidents"]
 _QUOTA_LOCK = 7_301_002
 
 
@@ -185,11 +186,14 @@ class Gateway:
         self, request_id: int, status: str, prompt_tokens: int = 0,
         completion_tokens: int = 0, duration_ms: int = 0,
     ) -> None:
-        await self._db.execute(
+        purpose = await self._db.fetchval(
             "UPDATE llm_requests SET status = $2, prompt_tokens = $3,"
-            " completion_tokens = $4, duration_ms = $5 WHERE id = $1",
+            " completion_tokens = $4, duration_ms = $5 WHERE id = $1 RETURNING purpose",
             request_id, status, prompt_tokens, completion_tokens, duration_ms,
         )
+        MODEL_DURATION.labels(purpose, status).observe(duration_ms / 1000)
+        MODEL_TOKENS.labels("prompt").inc(prompt_tokens)
+        MODEL_TOKENS.labels("completion").inc(completion_tokens)
 
     async def embed(self, texts: list[str]) -> tuple[list[list[float]], int]:
         """Returns one vector per text, and the tokens used."""
@@ -254,6 +258,11 @@ class Gateway:
         r = await self._client.get("/api/tags")
         r.raise_for_status()
         return r.json().get("models", [])
+
+    async def version(self) -> str:
+        r = await self._client.get("/api/version")
+        r.raise_for_status()
+        return r.json()["version"]
 
     async def loaded_models(self) -> list[dict]:
         r = await self._client.get("/api/ps")

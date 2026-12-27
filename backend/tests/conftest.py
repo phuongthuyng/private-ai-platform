@@ -43,6 +43,8 @@ class FakeModelServer:
         path = request.url.path
         if path == "/api/tags":
             return httpx.Response(200, json={"models": self.models})
+        if path == "/api/version":
+            return httpx.Response(200, json={"version": "0.5.4"})
         if path == "/api/ps":
             return httpx.Response(200, json={"models": []})
         if path == "/api/show":

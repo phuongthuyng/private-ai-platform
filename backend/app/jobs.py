@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from .config import settings
 from .deps import User
 from .gateway import Gateway, ModelError
+from .metrics import JOBS_FINISHED
 
 log = logging.getLogger("worker")
 MAX_ATTEMPTS = 3
@@ -85,6 +86,7 @@ async def run_next(db: Any, gateway: Gateway, table: str, handler: Handler) -> b
         log.exception("%s %s", table, row["id"])
         status, error = "failed", "internal_error"
     values |= {"job_status": status, "job_error": error}
+    JOBS_FINISHED.labels(table, status).inc()
     changes = ", ".join(f"{column} = ${i}" for i, column in enumerate(values, 2))
     # Skipped when it was deleted or queued again meanwhile.
     await db.execute(

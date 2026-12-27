@@ -33,5 +33,16 @@ class Settings(BaseSettings):
 
     conversation_days: int = 90
 
+    # Where people open the application, for links in messages.
+    app_url: str = "http://localhost:8080"
+    # Empty means that monitoring or n8n is not installed. The rest works without them.
+    prometheus_url: str = ""
+    loki_url: str = ""
+    n8n_url: str = ""
+    # Alertmanager to this API, n8n to this API, and this application to n8n.
+    alert_token: str = ""
+    automation_token: str = ""
+    webhook_token: str = ""
+
 
 settings = Settings()

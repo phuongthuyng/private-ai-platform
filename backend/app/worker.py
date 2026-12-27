@@ -6,19 +6,22 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from prometheus_client import start_http_server
 
-from . import automation, helpdesk, invoices, jobs, sheets, sources, storage
+from . import automation, events, helpdesk, invoices, jobs, monitoring, sheets, sources, storage
 from . import db as database
 from .config import settings
 from .documents import to_vector
 from .gateway import Gateway
+from .metrics import JOBS_FINISHED, setup_logging
 
 log = logging.getLogger("worker")
 EMBED_BATCH = 8
+METRICS_PORT = 9100
 _WORKER_LOCK = 7_301_003
 JOBS: dict[str, jobs.Handler] = {
     "tickets": helpdesk.assist, "invoices": invoices.read, "sheets": sheets.read,
-    "workflows": automation.advance,
+    "workflows": automation.advance, "incidents": monitoring.analyse,
 }
 
 
@@ -79,6 +82,7 @@ async def index_next(db: Any, gateway: Gateway) -> bool:
             " WHERE id = $1 AND sha256 = $2 AND status = 'processing'",
             document["id"], document["sha256"], status, error,
         )
+    JOBS_FINISHED.labels("documents", status or "done").inc()
     return True
 
 
@@ -120,6 +124,7 @@ async def index_documents(db: Any, gateway: Gateway) -> None:
         await sync_due(db)
         await delete_old_conversations(db)
         await delete_unsaved_sheets(db)
+        await events.delete_old(db)
         if not await index_next(db, gateway):
             await asyncio.sleep(2)
 
@@ -138,9 +143,26 @@ async def run_workflows(db: Any, gateway: Gateway) -> None:
             await asyncio.sleep(1)
 
 
+async def deliver_events(db: Any) -> None:
+    # n8n answers when the message has been sent, which includes its own retries.
+    async with httpx.AsyncClient(timeout=60) as client:
+        while True:
+            if not await events.deliver_next(db, client):
+                await asyncio.sleep(2)
+
+
+async def watch_incidents(db: Any) -> None:
+    while settings.prometheus_url:
+        try:
+            await monitoring.resolve_missed(db)
+        except httpx.HTTPError as e:
+            log.warning("Prometheus did not answer: %s", e.__class__.__name__)
+        await asyncio.sleep(60)
+
+
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    setup_logging()
+    start_http_server(METRICS_PORT)
     db = await database.connect(settings.database_url)
     async with httpx.AsyncClient(
         base_url=settings.ollama_url, timeout=httpx.Timeout(10, read=280)
@@ -159,6 +181,9 @@ async def main() -> None:
             group.create_task(run_jobs(db, gateway, "tickets", "invoices"))
             group.create_task(run_jobs(db, gateway, "sheets"))
             group.create_task(run_workflows(db, gateway))
+            group.create_task(run_jobs(db, gateway, "incidents"))
+            group.create_task(deliver_events(db))
+            group.create_task(watch_incidents(db))
 
 
 if __name__ == "__main__":
