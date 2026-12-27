@@ -28,7 +28,9 @@ DEMO_USERS = [
     ("an.nguyen@congty.vn", "Nguyễn Văn An", "user", "Nhân sự"),
     ("minh.hoang@congty.vn", "Hoàng Đức Minh", "dept_manager", "Kế toán"),
     ("ha.le@congty.vn", "Lê Thu Hà", "user", "Kế toán"),
+    ("long.pham@congty.vn", "Phạm Hoàng Long", "dept_manager", "Kinh doanh"),
     ("khoa.tran@congty.vn", "Trần Minh Khoa", "user", "Kinh doanh"),
+    ("duy.vo@congty.vn", "Võ Quốc Duy", "user", "IT"),
 ]
 # folder below SOURCES_PATH, department, company-wide, confidentiality
 DEMO_SOURCES = [
@@ -37,10 +39,12 @@ DEMO_SOURCES = [
     ("nhan-su", "Nhân sự", False, "confidential"),
     ("ke-toan", "Kế toán", False, "internal"),
 ]
-
-
 # department, apps it runs
-DEMO_APPS = [("Nhân sự", ["hr"]), ("Kế toán", ["invoices", "sheets"]), ("IT", ["helpdesk"])]
+DEMO_APPS = [
+    ("Nhân sự", ["hr", "onboarding"]),
+    ("Kế toán", ["invoices", "sheets"]),
+    ("IT", ["helpdesk"]),
+]
 
 
 async def create_admin(pool: asyncpg.Pool, email: str, name: str, password: str) -> None:

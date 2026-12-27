@@ -1,4 +1,5 @@
-"""Background process: indexes documents, and reads tickets, invoices and spreadsheets."""
+"""Background process: indexes documents, reads tickets, invoices and spreadsheets, and runs
+approved workflows."""
 import asyncio
 import logging
 from datetime import UTC, datetime
@@ -6,8 +7,8 @@ from typing import Any
 
 import httpx
 
+from . import automation, helpdesk, invoices, jobs, sheets, sources, storage
 from . import db as database
-from . import helpdesk, invoices, jobs, sheets, sources, storage
 from .config import settings
 from .documents import to_vector
 from .gateway import Gateway
@@ -17,6 +18,7 @@ EMBED_BATCH = 8
 _WORKER_LOCK = 7_301_003
 JOBS: dict[str, jobs.Handler] = {
     "tickets": helpdesk.assist, "invoices": invoices.read, "sheets": sheets.read,
+    "workflows": automation.advance,
 }
 
 
@@ -149,6 +151,7 @@ async def main() -> None:
             group.create_task(index_documents(db, gateway))
             group.create_task(run_jobs(db, gateway, "tickets", "invoices"))
             group.create_task(run_jobs(db, gateway, "sheets"))
+            group.create_task(run_jobs(db, gateway, "workflows"))
 
 
 if __name__ == "__main__":

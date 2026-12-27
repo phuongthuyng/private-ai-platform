@@ -17,6 +17,7 @@ from .routes import (
     people,
     sheets,
     tickets,
+    workflows,
 )
 
 
@@ -36,9 +37,10 @@ def create_app(model_transport: httpx.AsyncBaseTransport | None = None) -> FastA
         await client.aclose()
         await app.state.db.close()
 
-    app = FastAPI(title="Private AI Platform API", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="Private AI Platform API", version="0.6.0", lifespan=lifespan)
     for module in (
-        auth, chat, conversations, documents, people, operations, tickets, invoices, sheets
+        auth, chat, conversations, documents, people, operations, tickets, invoices, sheets,
+        workflows,
     ):
         app.include_router(module.router)
 

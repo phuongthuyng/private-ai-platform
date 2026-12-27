@@ -11,7 +11,7 @@ from .config import settings
 from .security import hash_token
 
 SESSION_COOKIE = "session"
-App = Literal["hr", "helpdesk", "invoices", "sheets"]
+App = Literal["hr", "helpdesk", "invoices", "sheets", "onboarding"]
 
 
 @dataclass(frozen=True)
