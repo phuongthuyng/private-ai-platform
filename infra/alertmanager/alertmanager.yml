@@ -1,0 +1,44 @@
+# start.sh fills in the names in capitals.
+global:
+  smtp_smarthost: SMTP_HOST:SMTP_PORT
+  smtp_from: SMTP_FROM
+  smtp_auth_username: SMTP_USER
+  smtp_auth_password_file: /tmp/smtp_password
+  smtp_require_tls: SMTP_TLS
+
+route:
+  receiver: application
+  group_by: [alertname, target]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    # Without the backend or its database nothing else can tell people, so these go out
+    # by themselves.
+    - matchers: [alertname = BackendDown]
+      receiver: mail
+    - matchers: [alertname = DependencyDown, target = postgres]
+      receiver: mail
+
+# A model server that is down also fails and delays answers: one incident is enough.
+inhibit_rules:
+  - source_matchers: [alertname = DependencyDown, target = ollama]
+    target_matchers: [alertname =~ "ModelErrors|SlowAnswers"]
+
+receivers:
+  - name: application
+    webhook_configs:
+      - url: http://backend:8000/internal/alerts
+        http_config:
+          authorization: { credentials_file: /tmp/alert_token }
+  - name: mail
+    email_configs:
+      - to: ALERT_EMAIL
+        send_resolved: true
+        headers:
+          Subject: '[Private AI] {{ if eq .Status "firing" }}Sự cố{{ else }}Đã khôi phục{{ end }}: {{ .CommonAnnotations.summary }}'
+        html: ""
+        text: |
+          {{ .CommonAnnotations.summary }}.
+          Bắt đầu lúc {{ (index .Alerts 0).StartsAt.Format "15:04 02/01/2006" }} (UTC).
+          Kiểm tra trên máy chủ: docker compose ps, docker compose logs --tail 100 backend

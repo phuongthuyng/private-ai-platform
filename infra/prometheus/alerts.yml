@@ -1,0 +1,73 @@
+# "target" says what the alert is about. The summary is shown to people.
+groups:
+  - name: private-ai
+    rules:
+      # The backend records incidents, so it cannot report itself: see alertmanager.yml.
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 2m
+        labels: { severity: critical, target: backend }
+        annotations:
+          summary: Ứng dụng không phản hồi
+      - alert: ServiceDown
+        expr: up{job=~"worker|loki|alloy"} == 0
+        for: 2m
+        labels: { severity: critical, target: "{{ $labels.job }}" }
+        annotations:
+          summary: Dịch vụ {{ $labels.job }} không phản hồi
+      - alert: DependencyDown
+        expr: dependency_up == 0
+        for: 2m
+        # The numbers stop for a moment when the backend restarts.
+        keep_firing_for: 2m
+        labels: { severity: critical, target: "{{ $labels.name }}" }
+        annotations:
+          summary: Ứng dụng không kết nối được {{ $labels.name }}
+      - alert: HostMemoryHigh
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 5m
+        keep_firing_for: 5m
+        labels: { severity: critical, target: host }
+        annotations:
+          summary: RAM máy chủ gần đầy
+      - alert: HostDiskHigh
+        expr: 100 * (1 - disk_available_bytes / (disk_size_bytes > 0)) > 85
+        for: 10m
+        labels: { severity: critical, target: host }
+        annotations:
+          summary: Ổ đĩa máy chủ sắp hết chỗ
+      - alert: SlowAnswers
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(model_request_duration_seconds_bucket{purpose=~"chat|documents"}[15m])
+          )) > 120
+        for: 5m
+        keep_firing_for: 10m
+        labels: { severity: warning, target: ollama }
+        annotations:
+          summary: Trợ lý trả lời chậm
+      # Without the summaries of incidents, or one incident would cause the next.
+      - alert: ModelErrors
+        expr: |
+          sum(increase(model_request_duration_seconds_count{status="error", purpose!="incidents"}[10m])) >= 3
+          and
+          sum(increase(model_request_duration_seconds_count{status="error", purpose!="incidents"}[10m]))
+            / sum(increase(model_request_duration_seconds_count{purpose!="incidents"}[10m])) > 0.2
+        labels: { severity: critical, target: ollama }
+        annotations:
+          summary: Model trả về nhiều lỗi
+      # Something waits, and nothing of its kind has finished for half an hour.
+      - alert: JobsStuck
+        expr: |
+          sum by (queue) (min_over_time(jobs_queued[30m])) > 0
+          unless on (queue) sum by (queue) (increase(jobs_finished_total[30m])) > 0
+        for: 5m
+        labels: { severity: warning, target: "{{ $labels.queue }}" }
+        annotations:
+          summary: Hàng đợi {{ $labels.queue }} không chạy
+      - alert: EventsNotDelivered
+        expr: events_oldest_seconds > 900
+        for: 5m
+        labels: { severity: warning, target: n8n }
+        annotations:
+          summary: Thông báo không gửi được sang n8n

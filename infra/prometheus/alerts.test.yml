@@ -1,0 +1,81 @@
+# promtool test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - { series: 'up{job="backend", instance="b"}', values: "1x5 0x10" }
+      - { series: 'up{job="worker", instance="w"}', values: "0 1x15" }
+    alert_rule_test:
+      - { eval_time: 6m, alertname: BackendDown, exp_alerts: [] }
+      - eval_time: 9m
+        alertname: BackendDown
+        exp_alerts:
+          - exp_labels: { severity: critical, target: backend, job: backend, instance: b }
+            exp_annotations: { summary: Ứng dụng không phản hồi }
+      # A restart is not an incident.
+      - { eval_time: 9m, alertname: ServiceDown, exp_alerts: [] }
+
+  - interval: 1m
+    input_series:
+      - { series: 'dependency_up{name="ollama"}', values: "0x5 _x1 0x5 1x10" }
+    alert_rule_test:
+      # The backend restarted at 6m, and the model server came back at 12m.
+      - eval_time: 7m
+        alertname: DependencyDown
+        exp_alerts:
+          - exp_labels: { severity: critical, target: ollama, name: ollama }
+            exp_annotations: { summary: Ứng dụng không kết nối được ollama }
+      - { eval_time: 16m, alertname: DependencyDown, exp_alerts: [] }
+
+  - interval: 1m
+    input_series:
+      # Tickets wait and nothing finishes; invoices wait, but one is done now and then.
+      - { series: 'jobs_queued{queue="tickets"}', values: "2x60" }
+      - { series: 'jobs_queued{queue="invoices"}', values: "2x60" }
+      - { series: 'jobs_finished_total{queue="invoices", status="done"}', values: "0+1x60" }
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: JobsStuck
+        exp_alerts:
+          - exp_labels: { severity: warning, target: tickets, queue: tickets }
+            exp_annotations: { summary: Hàng đợi tickets không chạy }
+
+  - interval: 1m
+    input_series:
+      - series: 'model_request_duration_seconds_count{status="error", purpose="incidents"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - { eval_time: 12m, alertname: ModelErrors, exp_alerts: [] }
+
+  - interval: 1m
+    input_series:
+      - { series: 'model_request_duration_seconds_count{status="error"}', values: "0x5 1x20" }
+      - { series: 'model_request_duration_seconds_count{status="ok"}', values: "0+1x25" }
+    alert_rule_test:
+      # One failure among many answers.
+      - { eval_time: 12m, alertname: ModelErrors, exp_alerts: [] }
+
+  - interval: 1m
+    input_series:
+      - { series: 'model_request_duration_seconds_count{status="error"}', values: "0+1x20" }
+      - { series: 'model_request_duration_seconds_count{status="ok"}', values: "0+1x20" }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ModelErrors
+        exp_alerts:
+          - exp_labels: { severity: critical, target: ollama }
+            exp_annotations: { summary: Model trả về nhiều lỗi }
+
+  - interval: 1m
+    input_series:
+      - { series: node_memory_MemAvailable_bytes, values: "50x5 5x20" }
+      - { series: node_memory_MemTotal_bytes, values: "100x25" }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: HostMemoryHigh, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: HostMemoryHigh
+        exp_alerts:
+          - exp_labels: { severity: critical, target: host }
+            exp_annotations: { summary: RAM máy chủ gần đầy }

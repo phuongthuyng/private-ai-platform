@@ -1,0 +1,70 @@
+// Reads the containers' logs and the host's CPU and memory. Sends logs to Loki;
+// Prometheus collects the numbers itself.
+
+logging { level = "warn" }
+
+prometheus.exporter.unix "host" {
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  set_collectors = ["cpu", "loadavg", "meminfo"]
+}
+
+discovery.docker "app" {
+  host = "tcp://docker-logs:2375"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME")]
+  }
+}
+
+discovery.relabel "app" {
+  targets = discovery.docker.app.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "nginx|backend|worker|postgres|ollama|n8n"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "app" {
+  host       = "tcp://docker-logs:2375"
+  targets    = discovery.relabel.app.output
+  forward_to = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+  forward_to = [loki.write.default.receiver]
+
+  // The backend asks these every few seconds to see whether the model server is up.
+  stage.drop {
+    expression = "\\[GIN\\].*\\| 200 \\|.*\"/api/(tags|version|ps)\""
+  }
+
+  // A traceback is one entry.
+  stage.match {
+    selector = "{service=~\"backend|worker\"}"
+    stage.multiline {
+      firstline     = "^(\\d{4}-\\d{2}-\\d{2} |[A-Z]+: )"
+      max_wait_time = "2s"
+    }
+  }
+
+  stage.regex {
+    expression = "(?i)\\b(?P<level>info|warn|warning|error|critical|fatal|panic)\\b"
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ $l := ToUpper .Value }}{{ if eq $l \"WARN\" }}WARNING{{ else if or (eq $l \"FATAL\") (eq $l \"PANIC\") }}CRITICAL{{ else if $l }}{{ $l }}{{ else }}INFO{{ end }}"
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+}
+
+loki.write "default" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

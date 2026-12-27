@@ -1,24 +1,31 @@
 name: private-ai
 
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
 services:
   # Serves the web app and forwards /api to the backend.
   nginx:
     build: ./frontend
     ports:
       - "${HTTP_PORT:-8080}:80"
+      # n8n's editor, only from this machine and only for signed-in admins.
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
     volumes:
       - ./infra/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       backend:
         condition: service_healthy
-    networks: [edge, internal]
+    networks: [edge, internal, monitoring, automation]
+    logging: *logging
     restart: unless-stopped
 
   backend:
     build:
       context: ./backend
       target: runtime
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     environment: &backend-env
       OLLAMA_URL: http://ollama:11434
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -34,7 +41,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    networks: [internal]
+    networks: [internal, monitoring, automation]
+    logging: *logging
     restart: unless-stopped
 
   # Reads and indexes documents. Kept apart from the API so that a large file
@@ -44,7 +52,7 @@ services:
       context: ./backend
       target: runtime
     command: ["python", "-m", "app.worker"]
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     environment: *backend-env
     volumes:
       - documents:/data/documents
@@ -54,7 +62,8 @@ services:
         condition: service_healthy
       ollama:
         condition: service_started
-    networks: [internal]
+    networks: [internal, monitoring, automation]
+    logging: *logging
     restart: unless-stopped
 
   # Scores answers on the sample questions, in a database of its own.
@@ -65,7 +74,7 @@ services:
       target: runtime
     profiles: [tools]
     entrypoint: ["python", "-m", "app.evaluate"]
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     environment:
       <<: *backend-env
       SOURCES_DIR: /samples/documents
@@ -80,6 +89,8 @@ services:
       - ollama_models:/root/.ollama
     environment:
       OLLAMA_KEEP_ALIVE: 30m
+      # It cannot reach them, and would only fill the log with failed attempts.
+      OLLAMA_NO_CLOUD: "true"
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
     # Uncomment on a server with an NVIDIA GPU (needs nvidia-container-toolkit):
     # deploy:
@@ -90,6 +101,7 @@ services:
     #           count: all
     #           capabilities: [gpu]
     networks: [internal]
+    logging: *logging
     restart: unless-stopped
 
   # One-off job: the only service that may download models.
@@ -105,6 +117,8 @@ services:
 
   postgres:
     image: pgvector/pgvector:pg16
+    # Errors are logged without the values that caused them.
+    command: ["-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -117,16 +131,192 @@ services:
       timeout: 5s
       retries: 5
     networks: [internal]
+    logging: *logging
     restart: unless-stopped
 
-# Only nginx publishes a port. Services on "internal" have no route to the
-# internet, so prompts and documents cannot leave the host.
+  # Monitoring: COMPOSE_PROFILES=monitoring. The application works without it.
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    mem_limit: 384m
+    networks: [monitoring, automation]
+    logging: *logging
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [monitoring]
+    entrypoint: ["sh", "/etc/alertmanager/start.sh"]
+    environment:
+      ALERT_TOKEN: ${ALERT_TOKEN:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      <<: &smtp
+        SMTP_HOST: ${SMTP_HOST:-mailpit}
+        SMTP_PORT: ${SMTP_PORT:-1025}
+        SMTP_FROM: ${SMTP_FROM:-}
+        SMTP_USER: ${SMTP_USER:-}
+        SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+        SMTP_TLS: ${SMTP_TLS:-true}
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/template.yml:ro
+      - ./infra/alertmanager/start.sh:/etc/alertmanager/start.sh:ro
+      - alertmanager_data:/alertmanager
+    mem_limit: 96m
+    networks: [monitoring, automation]
+    logging: *logging
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.6.24
+    profiles: [monitoring]
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    mem_limit: 384m
+    networks: [monitoring]
+    logging: *logging
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    profiles: [monitoring]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy/data
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    mem_limit: 384m
+    networks: [monitoring, docker-logs]
+    logging: *logging
+    restart: unless-stopped
+
+  # The only service that touches the Docker socket. Answers requests for logs, nothing else.
+  docker-logs:
+    image: nginx:1.27-alpine
+    profiles: [monitoring]
+    volumes:
+      - ./infra/docker-logs/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 32m
+    networks: [docker-logs]
+    logging: *logging
+    restart: unless-stopped
+
+  # Opened at /grafana by admins of the application, without a password of its own.
+  grafana:
+    image: grafana/grafana:13.2.3
+    profiles: [monitoring]
+    environment:
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-User
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Editor
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/private-ai.json
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      # The network has no route to the internet.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    mem_limit: 512m
+    networks: [monitoring]
+    logging: *logging
+    restart: unless-stopped
+
+  # Reminders and notifications: COMPOSE_PROFILES=automation.
+  n8n:
+    image: n8nio/n8n:3.8.2
+    profiles: [automation]
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-}
+      AUTOMATION_TOKEN: ${AUTOMATION_TOKEN:-}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-}
+      <<: *smtp
+      GENERIC_TIMEZONE: ${TIMEZONE:-Asia/Ho_Chi_Minh}
+      N8N_EDITOR_BASE_URL: http://localhost:${N8N_PORT:-5678}
+      N8N_SECURE_COOKIE: ${COOKIE_SECURE:-false}
+      N8N_PROXY_HOPS: "1"
+      N8N_METRICS: "true"
+      N8N_PUBLIC_API_DISABLED: "true"
+      # A workflow cannot run programs on the server, read its files or its environment.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.readWriteFile","n8n-nodes-base.ssh","n8n-nodes-base.localFileTrigger"]'
+      N8N_COMMUNITY_PACKAGES_ENABLED: "false"
+      N8N_DISABLED_MODULES: mcp-registry
+      EXECUTIONS_DATA_MAX_AGE: "336"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_HIRING_BANNER_ENABLED: "false"
+    volumes:
+      - ./infra/n8n/start.sh:/start.sh:ro
+      - ./infra/n8n/workflows:/workflows:ro
+      - n8n_data:/home/node/.n8n
+    mem_limit: 768m
+    networks: [automation]
+    logging: *logging
+    restart: unless-stopped
+
+  # A mailbox that keeps every message instead of sending it, opened at /mail by admins.
+  # Leave out "mailbox" from COMPOSE_PROFILES once SMTP_HOST is a real server.
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    profiles: [mailbox]
+    environment:
+      MP_WEBROOT: /mail
+      MP_MAX_MESSAGES: "500"
+      MP_DISABLE_VERSION_CHECK: "true"
+    mem_limit: 64m
+    networks: [automation]
+    logging: *logging
+    restart: unless-stopped
+
+# Only nginx publishes ports. The other networks have no route to the internet, so prompts
+# and documents cannot leave the host. n8n and Grafana cannot reach the database or the model.
 networks:
   edge:
   internal:
+    internal: true
+  monitoring:
+    internal: true
+  automation:
+    internal: true
+  docker-logs:
     internal: true
 
 volumes:
   ollama_models:
   pg_data:
   documents:
+  prometheus_data:
+  alertmanager_data:
+  loki_data:
+  alloy_data:
+  grafana_data:
+  n8n_data:
