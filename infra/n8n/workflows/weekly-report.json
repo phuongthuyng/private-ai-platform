@@ -1,0 +1,161 @@
+{
+  "id": "weeklyreport",
+  "name": "Báo cáo hằng tuần",
+  "active": true,
+  "nodes": [
+    {
+      "id": "fd480ddb-f0ab-5bc1-aac4-5ee7cde444af",
+      "name": "Theo lịch",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f1626367-f32f-50b7-813b-44da1889ac1c",
+      "name": "Đọc từ ứng dụng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "http://backend:8000/api/automation/weekly-report",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "api",
+          "name": "Private AI, chỉ đọc"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "74e786f8-b9fd-5ea2-b8d3-382ae35bb29d",
+      "name": "Soạn thư",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst zone = 'Asia/Ho_Chi_Minh';\nconst day = (iso) => DateTime.fromISO(iso, { zone }).toFormat('dd/MM/yyyy');\nconst time = (iso) => DateTime.fromISO(iso, { zone }).toFormat('HH:mm dd/MM/yyyy');\nreturn $input.all().filter(({ json }) => json.key && !isSent(json.key)).map(({ json: r }) => {\n  const n = r.numbers;\n  const subject = `Báo cáo tuần ${day(r.from)} đến ${day(r.until)}, ${r.scope}`;\n  const lines = [\n    `${r.scope}, từ ${day(r.from)} đến ${day(r.until)}:`,\n    [\n      `- Câu hỏi cho trợ lý AI: ${n.questions}, từ ${n.people} người`,\n      `- Câu hỏi không tìm thấy trong tài liệu: ${n.not_found}`,\n      `- Yêu cầu hỗ trợ IT: ${n.tickets_opened} mới, ${n.tickets_closed} đã xong`,\n      `- Quy trình đã xong: ${n.workflows_done}, đang chờ duyệt: ${n.workflows_waiting}`,\n      ...(n.incidents === undefined ? [] : [`- Sự cố máy chủ: ${n.incidents}`]),\n    ].join('\\n'),\n  ];\n  const text = [`Chào ${r.name},`, ...lines, `Mở: ${r.url}`].join('\\n\\n');\n  return { json: { key: r.key, to: r.to, subject: `[Private AI] ${subject}`, text } };\n});\n"
+      }
+    },
+    {
+      "id": "5b6ad4b3-c8ae-5c9a-98b5-2f269a4cda3b",
+      "name": "Gửi thư",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "SMTP_FROM",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp",
+          "name": "Máy chủ gửi thư"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d2097ea1-8464-5e90-99b8-edd84e440831",
+      "name": "Ghi đã gửi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst now = Date.now();\nfor (const key of Object.keys(sent)) if (now - sent[key] > 30 * 86400000) delete sent[key];\nconst messages = $('Soạn thư').all();\nlet failed = 0;\n$input.all().forEach((item, i) => {\n  if (item.json.error) failed += 1;\n  else sent[messages[i].json.key] = now;\n});\n// Shown as a failed run, so that someone looks at it.\nif (failed) throw new Error(`Không gửi được ${failed} thư`);\nreturn [{ json: { sent: messages.length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Theo lịch": {
+      "main": [
+        [
+          {
+            "node": "Đọc từ ứng dụng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc từ ứng dụng": {
+      "main": [
+        [
+          {
+            "node": "Soạn thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thư": {
+      "main": [
+        [
+          {
+            "node": "Gửi thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi thư": {
+      "main": [
+        [
+          {
+            "node": "Ghi đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "executionTimeout": 120
+  }
+}

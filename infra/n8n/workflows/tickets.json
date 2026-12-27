@@ -1,0 +1,161 @@
+{
+  "id": "tickets",
+  "name": "Nhắc yêu cầu IT quá hạn",
+  "active": true,
+  "nodes": [
+    {
+      "id": "91c11417-a7f5-54d7-91b5-67ced72aa67e",
+      "name": "Theo lịch",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9,15 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "241aa435-3e8f-52e5-be84-1d92d895f77a",
+      "name": "Đọc từ ứng dụng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "http://backend:8000/api/automation/tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "api",
+          "name": "Private AI, chỉ đọc"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "f59aea6e-0b98-5763-9a5c-5fe4aea6738b",
+      "name": "Soạn thư",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst zone = 'Asia/Ho_Chi_Minh';\nconst day = (iso) => DateTime.fromISO(iso, { zone }).toFormat('dd/MM/yyyy');\nconst time = (iso) => DateTime.fromISO(iso, { zone }).toFormat('HH:mm dd/MM/yyyy');\nreturn $input.all().filter(({ json }) => json.key && !isSent(json.key)).map(({ json: r }) => {\n  const subject = `${r.items.length} yêu cầu hỗ trợ quá hạn`;\n  const lines = [\n    'Các yêu cầu sau đã quá hạn xử lý:',\n    r.items.map((i) => `- ${i.code}, hạn ${time(i.since)}`).join('\\n'),\n  ];\n  const text = [`Chào ${r.name},`, ...lines, `Mở: ${r.url}`].join('\\n\\n');\n  return { json: { key: r.key, to: r.to, subject: `[Private AI] ${subject}`, text } };\n});\n"
+      }
+    },
+    {
+      "id": "97a68e45-c6fb-50df-a1fe-f1519ef44999",
+      "name": "Gửi thư",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "SMTP_FROM",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp",
+          "name": "Máy chủ gửi thư"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "45eb8fb8-6e97-5e30-8bad-3f07863e531a",
+      "name": "Ghi đã gửi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst now = Date.now();\nfor (const key of Object.keys(sent)) if (now - sent[key] > 30 * 86400000) delete sent[key];\nconst messages = $('Soạn thư').all();\nlet failed = 0;\n$input.all().forEach((item, i) => {\n  if (item.json.error) failed += 1;\n  else sent[messages[i].json.key] = now;\n});\n// Shown as a failed run, so that someone looks at it.\nif (failed) throw new Error(`Không gửi được ${failed} thư`);\nreturn [{ json: { sent: messages.length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Theo lịch": {
+      "main": [
+        [
+          {
+            "node": "Đọc từ ứng dụng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc từ ứng dụng": {
+      "main": [
+        [
+          {
+            "node": "Soạn thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thư": {
+      "main": [
+        [
+          {
+            "node": "Gửi thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi thư": {
+      "main": [
+        [
+          {
+            "node": "Ghi đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "executionTimeout": 120
+  }
+}

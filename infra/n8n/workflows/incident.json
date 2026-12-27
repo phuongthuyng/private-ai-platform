@@ -1,0 +1,203 @@
+{
+  "id": "incident",
+  "name": "Báo sự cố máy chủ",
+  "active": true,
+  "nodes": [
+    {
+      "id": "2da105f8-8031-538f-9434-070cf4120975",
+      "name": "Nhận sự kiện",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "incident",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "fc6547f4-ab2a-5f73-b5fb-65bb370d20e7",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "webhook",
+          "name": "Private AI gửi sự kiện"
+        }
+      }
+    },
+    {
+      "id": "0e80b2d6-20ad-5623-bc99-4721c493b4ba",
+      "name": "Soạn thư",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst zone = 'Asia/Ho_Chi_Minh';\nconst day = (iso) => DateTime.fromISO(iso, { zone }).toFormat('dd/MM/yyyy');\nconst time = (iso) => DateTime.fromISO(iso, { zone }).toFormat('HH:mm dd/MM/yyyy');\nconst e = $input.first().json.body;\nconst subject = {\n  opened: `Sự cố ${e.code}: ${e.title}`,\n  analysed: `${e.code}: tóm tắt nhật ký`,\n  resolved: `${e.code} đã kết thúc: ${e.title}`,\n}[e.what];\nconst lines = {\n  opened: () => [\n    `${e.title}. Bắt đầu lúc ${time(e.started_at)}.`,\n    ['Nên kiểm tra:', ...e.steps.map((s, i) => `${i + 1}. ${s}`)].join('\\n'),\n  ],\n  analysed: () => ['AI đọc nhật ký quanh lúc xảy ra và tóm tắt như sau. Cần đối chiếu với nhật ký gốc.', e.summary],\n  resolved: () => [`Cảnh báo kết thúc lúc ${time(e.ended_at)}. Ghi lại nguyên nhân để lần sau xử lý nhanh hơn.`],\n}[e.what]();\nreturn [{ json: {\n  key: e.key, done: isSent(e.key), to: e.to.join(', '), subject: `[Private AI] ${subject}`,\n  text: [...lines, `Mở: ${e.url}`].join('\\n\\n'),\n} }];\n"
+      }
+    },
+    {
+      "id": "8a4861ce-26d5-5313-9780-953fe5fe4acd",
+      "name": "Đã gửi rồi?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "67bdd66b-cfd5-5290-8297-79e436a58dde",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ecaa06e6-d2f6-59ab-9fa7-e0b50280e015",
+      "name": "Gửi thư",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "SMTP_FROM",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp",
+          "name": "Máy chủ gửi thư"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "2943b3e8-5bf5-5028-81fe-76395fff4188",
+      "name": "Ghi đã gửi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst now = Date.now();\nfor (const key of Object.keys(sent)) if (now - sent[key] > 30 * 86400000) delete sent[key];\nconst messages = $('Soạn thư').all();\nlet failed = 0;\n$input.all().forEach((item, i) => {\n  if (item.json.error) failed += 1;\n  else sent[messages[i].json.key] = now;\n});\n// Shown as a failed run, so that someone looks at it.\nif (failed) throw new Error(`Không gửi được ${failed} thư`);\nreturn [{ json: { sent: messages.length } }];\n"
+      }
+    },
+    {
+      "id": "dc86e12d-d61e-5bd6-9c31-4b1e87c06cfb",
+      "name": "Trả lời ứng dụng",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"ok\": true }",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Nhận sự kiện": {
+      "main": [
+        [
+          {
+            "node": "Soạn thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thư": {
+      "main": [
+        [
+          {
+            "node": "Đã gửi rồi?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đã gửi rồi?": {
+      "main": [
+        [
+          {
+            "node": "Trả lời ứng dụng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gửi thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi thư": {
+      "main": [
+        [
+          {
+            "node": "Ghi đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi đã gửi": {
+      "main": [
+        [
+          {
+            "node": "Trả lời ứng dụng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "executionTimeout": 120
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "id": "firstdays",
+  "name": "Nhắc trước ngày nhân viên mới đi làm",
+  "active": true,
+  "nodes": [
+    {
+      "id": "3fef81f4-7909-5bca-b7e7-7250963098fc",
+      "name": "Theo lịch",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 8 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "13e3a42c-c5b3-5eba-b89a-3cbca7dc9d8e",
+      "name": "Đọc từ ứng dụng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "http://backend:8000/api/automation/first-days",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "api",
+          "name": "Private AI, chỉ đọc"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "0de7f6b6-5d30-5dbe-8c85-2c172c1c9195",
+      "name": "Soạn thư",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst zone = 'Asia/Ho_Chi_Minh';\nconst day = (iso) => DateTime.fromISO(iso, { zone }).toFormat('dd/MM/yyyy');\nconst time = (iso) => DateTime.fromISO(iso, { zone }).toFormat('HH:mm dd/MM/yyyy');\nreturn $input.all().filter(({ json }) => json.key && !isSent(json.key)).map(({ json: r }) => {\n  const states = { draft: 'chưa gửi duyệt', waiting: 'chờ trưởng phòng duyệt', rejected: 'bị từ chối', running: 'đang chạy', failed: 'có bước bị lỗi' };\n  const subject = 'Nhân viên mới sắp đi làm mà quy trình chưa xong';\n  const lines = [\n    'Các quy trình sau cần hoàn tất trước ngày đi làm:',\n    r.items.map((i) => `- ${i.code}, đi làm ngày ${day(i.date)}, ${states[i.status] ?? i.status}`).join('\\n'),\n  ];\n  const text = [`Chào ${r.name},`, ...lines, `Mở: ${r.url}`].join('\\n\\n');\n  return { json: { key: r.key, to: r.to, subject: `[Private AI] ${subject}`, text } };\n});\n"
+      }
+    },
+    {
+      "id": "77068933-4be1-571a-be82-abf915d9f41f",
+      "name": "Gửi thư",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "SMTP_FROM",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp",
+          "name": "Máy chủ gửi thư"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "903fe95c-e74a-52ca-ada5-1ed4ac9f1f80",
+      "name": "Ghi đã gửi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Which messages were already sent. Kept by n8n between runs, for 30 days.\nconst sent = $getWorkflowStaticData('global');\nconst isSent = (key) => Boolean(sent[key]);\nconst now = Date.now();\nfor (const key of Object.keys(sent)) if (now - sent[key] > 30 * 86400000) delete sent[key];\nconst messages = $('Soạn thư').all();\nlet failed = 0;\n$input.all().forEach((item, i) => {\n  if (item.json.error) failed += 1;\n  else sent[messages[i].json.key] = now;\n});\n// Shown as a failed run, so that someone looks at it.\nif (failed) throw new Error(`Không gửi được ${failed} thư`);\nreturn [{ json: { sent: messages.length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Theo lịch": {
+      "main": [
+        [
+          {
+            "node": "Đọc từ ứng dụng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc từ ứng dụng": {
+      "main": [
+        [
+          {
+            "node": "Soạn thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thư": {
+      "main": [
+        [
+          {
+            "node": "Gửi thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi thư": {
+      "main": [
+        [
+          {
+            "node": "Ghi đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "executionTimeout": 120
+  }
+}
