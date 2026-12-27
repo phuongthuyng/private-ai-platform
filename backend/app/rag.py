@@ -33,7 +33,7 @@ MIN_SUPPORT = 0.4
 
 
 async def retrieve(
-    gateway: Gateway, db: Any, department_id: int, question: str, previous: str | None,
+    gateway: Gateway, db: Any, reader_id: int, question: str, previous: str | None,
     app: str | None = None,
 ) -> tuple[list[Hit], list[float], int]:
     """Returns the hits, the question's embedding and the tokens used."""
@@ -43,7 +43,7 @@ async def retrieve(
         [embedding], used = await gateway.embed([text])
         tokens += used
         hits = await search(
-            db, department_id, embedding, settings.rag_top_k, settings.rag_min_score, app
+            db, reader_id, embedding, settings.rag_top_k, settings.rag_min_score, app
         )
         if hits:
             break

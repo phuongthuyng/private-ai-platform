@@ -57,7 +57,7 @@ async def chat(
         previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
         try:
             hits, embedding, tokens = await rag.retrieve(
-                gateway, db, user.department_id, question, previous,
+                gateway, db, user.id, question, previous,
                 app=ASSISTANT_APPS.get(assistant),
             )
         except httpx.HTTPError:
@@ -67,7 +67,7 @@ async def chat(
             await gateway.finish(request_id, "error")
             raise
         blocked = 0 if hits else await count_unreadable(
-            db, user.department_id, embedding, settings.rag_min_score
+            db, user.id, embedding, settings.rag_min_score
         )
         # The user gets the same "not found" either way; only the log tells them apart.
         await audit.record(

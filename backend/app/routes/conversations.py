@@ -106,7 +106,7 @@ async def get_conversation(conversation_id: int, user: CurrentUser, db: Db) -> d
     readable = await db.fetch(
         "SELECT c.id, c.content FROM chunks c JOIN documents d ON d.id = c.document_id"
         f" WHERE c.id = ANY($2::bigint[]) AND {READABLE}",
-        user.department_id, [s["chunk_id"] for s in sources],
+        user.id, [s["chunk_id"] for s in sources],
     )
     excerpts = {r["id"]: r["content"] for r in readable}
     for source in sources:

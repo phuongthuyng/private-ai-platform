@@ -78,7 +78,7 @@ async def ask(gateway: Gateway, db: Any, item: dict) -> tuple[list[Hit], str, di
     user = await user_of(db, item["department"])
     question, previous = item["question"], item.get("previous")
     request_id, model = await gateway.reserve(user, "documents")
-    hits, _, tokens = await rag.retrieve(gateway, db, user.department_id, question, previous)
+    hits, _, tokens = await rag.retrieve(gateway, db, user.id, question, previous)
     text, last = "", {}
     async for event in rag.answer(gateway, request_id, model, question, previous, hits, tokens):
         text += event.get("token", "")
@@ -110,7 +110,7 @@ async def run(questions: list[dict], search_only: bool) -> None:
                 user = await user_of(db, item["department"])
                 if search_only:
                     hits, _, _ = await rag.retrieve(
-                        gateway, db, user.department_id, item["question"], item.get("previous")
+                        gateway, db, user.id, item["question"], item.get("previous")
                     )
                     text, last = "", {}
                 else:

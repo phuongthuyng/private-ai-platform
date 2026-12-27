@@ -5,8 +5,9 @@ from datetime import datetime, time, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from . import jobs, rag
+from . import jobs, rag, tools
 from .config import settings
+from .documents import READABLE_DEPARTMENTS
 from .gateway import Gateway
 
 Category = Literal["access", "account", "network", "hardware", "software", "printer", "other"]
@@ -87,9 +88,18 @@ async def assist(db: Any, gateway: Gateway, ticket: Any) -> dict[str, Any]:
         {"role": "user", "content": f"<yeu_cau>\n{rag.plain(text)}\n</yeu_cau>"},
     ], CLASSIFY_SCHEMA))
 
+    if ai["category"] == "access":
+        departments = {r["name"]: r["id"] for r in await db.fetch(
+            f"SELECT id, name FROM departments WHERE id NOT IN {READABLE_DEPARTMENTS}",
+            requester.id,
+        )}
+        asked = await tools.read_access_request(gateway, requester, text, departments)
+        if asked:
+            ai["access_department_id"] = asked
+
     # IT's own guides, with the requester's rights, because the reply goes to them.
     hits, _, tokens = await rag.retrieve(
-        gateway, db, requester.department_id, text, None, "helpdesk"
+        gateway, db, requester.id, text, None, "helpdesk"
     )
     if hits:
         draft = await gateway.complete(

@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 
 Confidentiality = Literal["public", "internal", "confidential", "secret"]
 
-# $1: reader's department, $2: whether to list every document (admin, metadata only).
+# $1: reader's user id, $2: whether to list every document (admin, metadata only).
 LISTING = f"""
     SELECT d.id, d.name, d.department_id, p.name AS department, d.company_wide,
            d.confidentiality, d.source_id, s.path AS source, d.version, d.size, d.status,
@@ -53,7 +53,7 @@ class ReadableDepartments(BaseModel):
 async def _get(db: Any, user: User, document_id: int, *, write: bool = False) -> asyncpg.Record:
     """404 for documents the user cannot see, so their existence is not revealed."""
     document = await db.fetchrow(
-        LISTING + " AND d.id = $3", user.department_id, user.role == "admin", document_id
+        LISTING + " AND d.id = $3", user.id, user.role == "admin", document_id
     )
     if not document:
         raise api_error(404, "not_found")
@@ -76,7 +76,7 @@ def _check_scope(company_wide: bool, confidentiality: str) -> None:
 @router.get("/documents")
 async def list_documents(user: CurrentUser, db: Db) -> list[dict]:
     rows = await db.fetch(
-        LISTING + " ORDER BY d.updated_at DESC, d.id", user.department_id, user.role == "admin"
+        LISTING + " ORDER BY d.updated_at DESC, d.id", user.id, user.role == "admin"
     )
     return [dict(r) for r in rows]
 

@@ -7,13 +7,17 @@ import asyncpg
 
 from . import storage
 
-# The single definition of read access. $1 is always the reader's department.
+# The single definition of read access. $1 is always the reader's user id.
 # Admins get no extra access: running the system does not mean reading HR files.
-READABLE = """(
-    d.company_wide OR d.department_id = $1 OR EXISTS (
-        SELECT 1 FROM department_access a WHERE a.reader_id = $1 AND a.owner_id = d.department_id
-    )
+READABLE_DEPARTMENTS = """(
+    SELECT department_id FROM users WHERE id = $1
+    UNION ALL
+    SELECT a.owner_id FROM department_access a JOIN users r ON r.department_id = a.reader_id
+        WHERE r.id = $1
+    UNION ALL
+    SELECT owner_id FROM document_grants WHERE user_id = $1 AND expires_at > now()
 )"""
+READABLE = f"(d.company_wide OR d.department_id IN {READABLE_DEPARTMENTS})"
 
 
 @dataclass(frozen=True)
@@ -32,7 +36,7 @@ def to_vector(values: list[float]) -> str:
 
 
 async def search(
-    db: Any, department_id: int, embedding: list[float], limit: int, min_score: float,
+    db: Any, reader_id: int, embedding: list[float], limit: int, min_score: float,
     app: str | None = None,
 ) -> list[Hit]:
     """Access is part of the query, so unreadable text never leaves the database.
@@ -49,19 +53,19 @@ async def search(
                 SELECT department_id FROM department_apps WHERE app = $5))
         ) hits WHERE score >= $4 ORDER BY score DESC LIMIT $3
         """,
-        department_id, to_vector(embedding), limit, min_score, app,
+        reader_id, to_vector(embedding), limit, min_score, app,
     )
     return [Hit(**r) for r in rows]
 
 
 async def count_unreadable(
-    db: Any, department_id: int, embedding: list[float], min_score: float
+    db: Any, reader_id: int, embedding: list[float], min_score: float
 ) -> int:
     """For the audit log only: matching chunks the reader was not allowed to see."""
     return await db.fetchval(
         f"SELECT count(*) FROM chunks c JOIN documents d ON d.id = c.document_id"
         f" WHERE NOT {READABLE} AND 1 - (c.embedding <=> $2::text::vector) >= $3",
-        department_id, to_vector(embedding), min_score,
+        reader_id, to_vector(embedding), min_score,
     )
 
 

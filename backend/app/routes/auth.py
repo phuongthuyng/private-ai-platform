@@ -102,6 +102,12 @@ async def me(user: SessionUser, request: Request, db: Db) -> dict:
         " WHERE a.reader_id = $1 ORDER BY d.name",
         user.department_id,
     )
+    grants = await db.fetch(
+        "SELECT d.name AS department, g.expires_at FROM document_grants g"
+        " JOIN departments d ON d.id = g.owner_id"
+        " WHERE g.user_id = $1 AND g.expires_at > now() ORDER BY d.name",
+        user.id,
+    )
     return {
         "id": user.id,
         "email": user.email,
@@ -110,13 +116,14 @@ async def me(user: SessionUser, request: Request, db: Db) -> dict:
         "department": user.department,
         "department_id": user.department_id,
         "readable_departments": [r["name"] for r in readable],
+        "document_grants": [dict(g) for g in grants],
         "must_change_password": user.must_change_password,
         "apps": [app for app in get_args(App) if can_use(user, app)],
         "hr_documents": await db.fetchval(
             f"SELECT count(*) FROM documents d JOIN department_apps o"
             f" ON o.department_id = d.department_id AND o.app = 'hr'"
             f" WHERE {READABLE} AND EXISTS (SELECT 1 FROM chunks WHERE document_id = d.id)",
-            user.department_id,
+            user.id,
         ),
         "document_model": await request.app.state.gateway.model_for("documents"),
         "chat_model": await request.app.state.gateway.model_for("chat"),
