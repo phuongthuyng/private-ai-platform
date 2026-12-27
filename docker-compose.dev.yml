@@ -1,0 +1,13 @@
+# A second copy for trying things out, beside the real one: its own data, network and ports.
+# Start it with: docker compose --env-file .env.dev up -d --build
+# .env.dev is a copy of .env.example with its own secrets, HTTP_PORT, N8N_PORT and APP_URL, and:
+#   ENV_FILE=.env.dev
+#   COMPOSE_PATH_SEPARATOR=:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+name: private-ai-dev
+
+volumes:
+  # Models are large and the same everywhere.
+  ollama_models:
+    external: true
+    name: private-ai_ollama_models

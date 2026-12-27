@@ -1,0 +1,17 @@
+# Runs the images that CI built and tested, instead of building on the server.
+# Used by scripts/deploy.sh.
+services:
+  nginx:
+    build: !reset null
+    image: ghcr.io/phuongthuyng/private-ai-platform/web:${APP_VERSION:?}
+  backend:
+    build: !reset null
+    image: ghcr.io/phuongthuyng/private-ai-platform/backend:${APP_VERSION:?}
+  worker:
+    build: !reset null
+    image: ghcr.io/phuongthuyng/private-ai-platform/backend:${APP_VERSION:?}
+  # The mail server is outside, so on a server n8n and Alertmanager may leave the host.
+  n8n:
+    networks: [automation, edge]
+  alertmanager:
+    networks: [monitoring, automation, edge]
